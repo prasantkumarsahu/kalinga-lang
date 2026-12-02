@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.7.2
+
+**The website.** Kalinga now has a home page, with the book, live examples and downloads.
+The language and the tools are unchanged from 0.7.1.
 
 ### Website
 - **[kalinga-lang.prasantkumarsahu.com](https://kalinga-lang.prasantkumarsahu.com)**: the book (every chapter of `docs/`, with
