@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
+
+**Filling the gaps.** Optional chaining, tuples in `match`, generic classes that inherit, and
+async methods.
 
 ### Breaking
 - `x?.y` is now optional chaining (below). It used to mean `(x?).y`, which returns `none`

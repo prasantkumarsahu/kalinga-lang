@@ -5,7 +5,7 @@ description: Read, write, fix, explain and review code in Kalinga, the object-or
 
 # Kalinga
 
-Kalinga (version 0.7) is a small, statically typed, object-oriented language that compiles
+Kalinga (version 0.8) is a small, statically typed, object-oriented language that compiles
 to native code through Rust, or to JavaScript for web pages (`std/web`). Programs are `.kl`
 files with a `fn main()`. It has classes
 with inheritance and interfaces, generics with bounds, enums with `match`, value-type

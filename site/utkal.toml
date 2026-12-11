@@ -1,7 +1,7 @@
 [package]
 name = "kalinga-site"
 version = "0.1.0"
-kalinga = "0.7"
+kalinga = "0.8"
 
 [dependencies]
 
