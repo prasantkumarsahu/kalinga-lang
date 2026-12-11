@@ -128,6 +128,9 @@ pub struct MethodSig {
     pub name: String,
     /// `#[...]` lines written before it.
     pub attrs: Vec<Attribute>,
+    /// The method's own type parameters: `fn map<R>(...)`.
+    pub tparams: Vec<String>,
+    pub bounds: Vec<BoundDecl>,
     pub params: Vec<Param>,
     pub ret: TypeExpr,
     /// A default body: classes implementing the interface get it unless they override it.

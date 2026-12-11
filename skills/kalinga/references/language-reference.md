@@ -290,9 +290,9 @@ base_ref    = IDENT [ "<" type { "," type } ">" ] ;
 member      = field
             | "init" params block
             | static
-            | { modifier } "fn" IDENT params [ "->" type ] ( block | (* abstract *) ) ;
+            | { modifier } "fn" IDENT [ tparams ] params [ "->" type ] ( block | (* abstract *) ) ;
 modifier    = "private" | "private" "(" "set" ")" | "static" | "abstract" | "override" | "async" ;
-interface   = "interface" IDENT [ tparams ] [ ":" base_ref { "," base_ref } ] "{" { "fn" IDENT params [ "->" type ] [ block ] } "}" ;
+interface   = "interface" IDENT [ tparams ] [ ":" base_ref { "," base_ref } ] "{" { "fn" IDENT [ tparams ] params [ "->" type ] [ block ] } "}" ;
 enum        = "enum" IDENT [ tparams ] "{" variant { [ "," ] variant } "}" ;
 variant     = IDENT [ params ] ;
 type        = base [ "?" ] ;
@@ -339,10 +339,9 @@ value_block = "{" { statement } expr "}" ;
 
 ## Not yet supported
 
-Inheritance with generic classes (and generic classes implementing interfaces), type
-parameters on interface methods, operators on classes, mutable global variables (use a
-`static var` member), `async` instance methods, `await` inside lambdas, sharing objects
-between threads, a package registry, exceptions
-(`try`/`catch`; use `Result`), `Show` / `Eq` / `Ord` on generic classes and structs,
+`static` members of generic classes, type parameters on `static fn`s and struct methods,
+operators on classes, mutable global variables (use a `static var` member), `async`
+instance methods, `await` inside lambdas, sharing objects between threads, a package
+registry, exceptions (`try`/`catch`; use `Result`), `Show` / `Eq` / `Ord` on generic structs,
 `Show` / `Eq` / `Ord` as value types (`[Show]`; use a bound `<T: Show>`), attributes other
 than `#[deprecated]`.

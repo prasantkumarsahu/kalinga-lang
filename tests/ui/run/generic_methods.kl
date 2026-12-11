@@ -1,0 +1,160 @@
+interface Seq<T> {
+    fn items() -> [T]
+    fn map<R>(f: fn(T) -> R) -> [R]
+
+    fn fold<A>(start: A, f: fn(A, T) -> A) -> A {
+        var acc = start
+        for x in self.items() {
+            acc = f(acc, x)
+        }
+        return acc
+    }
+
+    fn top<K: Ord + Show>(key: fn(T) -> K) -> K? {
+        var best: K? = none
+        for k in self.map(key) {
+            if b = best {
+                if k > b {
+                    println("{k} beats {b}")
+                    best = k
+                }
+            } else {
+                best = k
+            }
+        }
+        return best
+    }
+}
+
+class Bag<T> : Seq<T> {
+    xs: [T]
+
+    init(xs: [T]) {
+        self.xs = xs
+    }
+
+    override fn items() -> [T] {
+        return self.xs
+    }
+
+    override fn map<R>(f: fn(T) -> R) -> [R] {
+        var out: [R] = []
+        for x in self.xs {
+            out.push(f(x))
+        }
+        return out
+    }
+
+    fn pair<U>(u: U) -> (T, U)? {
+        if self.xs.len() == 0 {
+            return none
+        }
+        return (self.xs[0], u)
+    }
+
+    fn check<E>(ok: bool, e: E) -> Result<int, E> {
+        if ok {
+            return Ok(1)
+        }
+        return Err(e)
+    }
+
+    fn table<V>(v: V) -> {str: V} {
+        return {"a": v, "b": self.id(v)}
+    }
+
+    fn id<V>(v: V) -> V {
+        return v
+    }
+}
+
+class Rev<T> : Bag<T> {
+    init(xs: [T]) {
+        super(xs)
+    }
+
+    override fn map<Q>(f: fn(T) -> Q) -> [Q] {
+        var out: [Q] = []
+        ys = super.map(f)
+        for i in 0..ys.len() {
+            out.push(ys[ys.len() - 1 - i])
+        }
+        return out
+    }
+}
+
+class P {
+    n: int
+
+    init(n: int) {
+        self.n = n
+    }
+}
+
+fn lens<R>(s: Seq<R>, f: fn(R) -> str) -> [str] {
+    return s.map(f)
+}
+
+fn viab<R, B: Seq<R>>(b: B, f: fn(R) -> int) -> [int] {
+    return b.map(f)
+}
+
+class Opt<T: Show + Ord> : Show, Ord {
+    v: T
+
+    init(v: T) {
+        self.v = v
+    }
+
+    override fn compare(other: Opt<T>) -> int {
+        if self.v < other.v {
+            return -1
+        }
+        if self.v > other.v {
+            return 1
+        }
+        return 0
+    }
+}
+
+class Cell<T: Show + Eq> : Show, Eq {
+    v: T
+    n: int = 2
+
+    init(v: T) {
+        self.v = v
+    }
+}
+
+class Sub : Cell<str> {
+    w: int = 5
+
+    init() {
+        super("s")
+    }
+}
+
+fn main() {
+    s: Seq<int> = Bag([3, 1, 2])
+    println(s.map(fn(x) => "n{x}"))
+    println(s.map(fn(x) => P(x)).map(fn(p) => p.n + 1))
+    println(s.fold(0, fn(a, x) => a + x), s.fold("", fn(a, x) => a + str(x)))
+    println(s.top(fn(x) => x * 2))
+    r = Rev(["a", "bb"])
+    println(r.map(fn(x) => x.len()), r.pair(1.5), r.check(false, "bad"), r.table([1]), r.id(none_int()))
+    println(lens(r, fn(x) => x + "!"), viab(r, fn(x: str) => x.len()))
+    p = r.id(P(4))
+    println(p.n)
+    q: Bag<str> = r
+    println(q.map(fn(x) => x.upper()))
+    var os = [Opt(3), Opt(1)]
+    os.sort()
+    println(os, Opt(1) < Opt(2), Opt(1) == Opt(1))
+    println(Cell("a") == Cell("a"), Cell([1]), Sub())
+    c: Cell<str> = Sub()
+    println(c, c == Cell("t"))
+}
+
+fn none_int() -> int? {
+    return none
+}

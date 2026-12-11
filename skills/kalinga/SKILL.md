@@ -234,7 +234,9 @@ a compile error (or a wrong result) if missed.
   `interface Store<T>`, `enum Tree<T>`. A plain `T` can only be stored and passed; to print,
   compare or call methods on it, add a bound: `<T: Show>`, `<T: Eq>`, `<T: Ord>`,
   `<T: Shape>`, `<T: Show + Eq>`.
-- Generic classes cannot extend classes or implement interfaces (yet).
+- Generic classes extend and are extended with type arguments (`class Numbers : Shelf<int>`,
+  `class Loud<T: Show> : Shelf<T>, Store<T>`). Methods of classes and interfaces can have
+  their own type parameters (`fn map<R>(f: fn(T) -> R) -> [R]`), learnt from the call.
 
 ## Feature snippets
 

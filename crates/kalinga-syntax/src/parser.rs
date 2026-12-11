@@ -721,17 +721,19 @@ impl Parser {
             self.attributes()?;
             let attrs = std::mem::take(&mut self.pending);
             let mpos = self.expect(Tok::Fn, "`fn` (interfaces contain methods)")?;
-            let (mname, _) = self.ident("method name")?;
+            let (name, _) = self.ident("method name")?;
+            let (tparams, bounds) = self.tparams()?;
             let params = self.params()?;
             let ret = self.ret_type()?;
-            if self.check(&Tok::LBrace) {
+            let body = if self.check(&Tok::LBrace) {
                 let body = self.block()?;
-                methods.push(MethodSig { name: mname, attrs, params, ret, body: Some(body), pos: mpos });
                 self.skip_newlines();
+                Some(body)
             } else {
-                methods.push(MethodSig { name: mname, attrs, params, ret, body: None, pos: mpos });
                 self.end_of_statement()?;
-            }
+                None
+            };
+            methods.push(MethodSig { name, attrs, tparams, bounds, params, ret, body, pos: mpos });
         }
         self.no_pending()?;
         self.expect(Tok::RBrace, "`}`")?;

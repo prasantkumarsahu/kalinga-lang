@@ -21,9 +21,9 @@ use kalinga_syntax::ast::*;
 use kalinga_syntax::error::{Diagnostic, Result, Span, err};
 
 use crate::index::Index;
-use crate::model::{Bound, Bounds, Model};
+use crate::model::{Bound, Bounds, ClassInfo, MethodGenerics, Model};
 use crate::tast::*;
-use crate::types::{Signature, Type};
+use crate::types::{Signature, Type, subst};
 
 /// Checks every body in `prog`, which `m` describes.
 pub fn check(prog: &Program, m: &Model) -> std::result::Result<TypedProgram, Vec<Diagnostic>> {
@@ -240,6 +240,7 @@ impl Checker<'_> {
     fn class_bodies(&self, cname: &str, out: &mut TypedProgram, errors: &mut Vec<Diagnostic>) {
         let info = &self.m.classes[cname];
         *self.bounds.borrow_mut() = info.bounds.clone();
+        errors.extend(self.check_base_args(info).err());
         for f in &info.decl.fields {
             let (Some(e), Some((_, ty))) = (&f.default, info.fields.iter().find(|(n, _)| n == &f.name)) else {
                 continue;
@@ -260,8 +261,14 @@ impl Checker<'_> {
                 continue;
             }
             let sig = if meth.is_static { info.statics[&meth.name].clone() } else { info.methods[&meth.name].clone() };
+            // A method's own type parameters are in scope in its body, as written.
+            let generics = info.generic_methods.get(&meth.name);
+            let sig = generics.map_or(sig, MethodGenerics::body_sig);
             let mut cx = Ctx::new(Some(cname.to_string()), sig.ret.clone(), false);
-            cx.tparams = info.tparams.clone();
+            cx.tparams = info.tparams.iter().chain(&meth.tparams).cloned().collect();
+            let mut bounds = info.bounds.clone();
+            bounds.extend(generics.into_iter().flat_map(|g| g.bounds.clone()));
+            *self.bounds.borrow_mut() = bounds;
             cx.is_static = meth.is_static;
             cx.is_async = meth.is_async;
             match self.body(&mut cx, sig, BodyDecl::of_fn(meth)) {
@@ -274,6 +281,7 @@ impl Checker<'_> {
                 Err(e) => errors.push(e),
             }
         }
+        *self.bounds.borrow_mut() = info.bounds.clone();
         if let (Some(init), Some(sig)) = (&info.decl.init, &info.init) {
             let mut cx = Ctx::new(Some(cname.to_string()), Type::Void, true);
             cx.tparams = info.tparams.clone();
@@ -291,6 +299,28 @@ impl Checker<'_> {
                 Err(e) => errors.push(e),
             }
         }
+    }
+
+    /// The type arguments of a generic base class must meet its bounds.
+    fn check_base_args(&self, info: &ClassInfo) -> Result<()> {
+        let Some(p) = &info.parent else { return Ok(()) };
+        let parent = &self.m.classes[p];
+        let map = self.m.bindings(p, &info.parent_args);
+        for (tp, t) in parent.tparams.iter().zip(&info.parent_args) {
+            for b in parent.bounds.get(tp).into_iter().flatten() {
+                let b = match b {
+                    Bound::Interface(i, args) => {
+                        Bound::Interface(i.clone(), args.iter().map(|a| subst(a, &map)).collect())
+                    }
+                    other => other.clone(),
+                };
+                if !self.satisfies(t, &b) {
+                    let pos = info.decl.bases.iter().find(|(n, _)| n == p).map_or(info.decl.pos, |(_, pos)| *pos);
+                    return err(format!("`{}` does not satisfy `{}: {}` for `{}`", t, tp, b, p), pos);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Initial values of `const`s and `static var`s, checked like the body of a `static fn`
@@ -339,8 +369,11 @@ impl Checker<'_> {
         for meth in &decl.methods {
             let Some(stmts) = &meth.body else { continue };
             let Some((_, sig)) = info.methods.iter().find(|(n, _)| n == &meth.name) else { continue };
+            let generics = info.generic_methods.get(&meth.name);
+            let sig = &generics.map_or(sig.clone(), MethodGenerics::body_sig);
+            *self.bounds.borrow_mut() = generics.map(|g| g.bounds.clone()).unwrap_or_default();
             let mut cx = Ctx::new(None, sig.ret.clone(), false);
-            cx.tparams = info.tparams.clone();
+            cx.tparams = info.tparams.iter().chain(&meth.tparams).cloned().collect();
             cx.iface = Some(decl.name.clone());
             let body =
                 BodyDecl { params: &meth.params, stmts, pos: meth.pos, name: meth.name.clone(), is_async: false };
@@ -427,12 +460,7 @@ impl Checker<'_> {
 
     /// Type of `self` inside a class (generic classes use their own parameters).
     fn class_type(&self, class: &str) -> Type {
-        let tps = &self.m.classes[class].tparams;
-        if tps.is_empty() {
-            Type::Class(class.to_string())
-        } else {
-            Type::Generic(class.to_string(), tps.iter().map(|t| Type::Param(t.clone())).collect())
-        }
+        self.m.self_type(class)
     }
 
     /// Type of `self` inside struct `st` (generic structs use their own parameters).
@@ -500,6 +528,7 @@ impl Checker<'_> {
     fn iface_args_of(&self, t: &Type, iface: &str) -> Option<Vec<Type>> {
         match t {
             Type::Class(c) => self.m.class_iface_args(c, iface),
+            Type::Generic(c, args) => self.m.object_iface_args(c, args, iface),
             Type::Interface(j, args) => self.m.iface_args(j, args, iface),
             Type::Param(p) => self.param_interfaces(p).iter().find_map(|(j, args)| self.m.iface_args(j, args, iface)),
             _ => None,

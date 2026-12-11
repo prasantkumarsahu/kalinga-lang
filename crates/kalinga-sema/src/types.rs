@@ -77,7 +77,7 @@ impl fmt::Display for Type {
             }
             Type::NoneLit => write!(f, "none"),
             Type::Unknown => write!(f, "_"),
-            Type::Param(n) => write!(f, "{}", n),
+            Type::Param(n) => write!(f, "{}", erased_name(n).unwrap_or(n)),
             Type::Result(t, e) => write!(f, "Result<{}, {}>", t, e),
             Type::Channel(t) => write!(f, "Channel<{}>", t),
             Type::Shared(t) => write!(f, "Shared<{}>", t),
@@ -120,6 +120,29 @@ impl Signature {
         let ps: Vec<String> = self.params.iter().map(|(n, t)| format!("{}: {}", n, t)).collect();
         format!("({}) -> {}", ps.join(", "), self.ret)
     }
+}
+
+/// The start of the names of erased type parameters.
+const ERASED: &str = "__Any";
+
+/// The `i`th type parameter of a method, erased: a method of an object is compiled once for
+/// every type it is called with, so a value of that type is a runtime box. `bounds` are the
+/// letters of its bounds (`s`how, `e`q, `o`rd), which the box has to support.
+pub fn erased_param(i: usize, bounds: &str) -> Type {
+    Type::Param(format!("{}{}{}", ERASED, char::from(b'A' + (i % 26) as u8), bounds))
+}
+
+/// The bound letters of an erased type parameter.
+pub fn erased_bounds(t: &Type) -> Option<&str> {
+    match t {
+        Type::Param(n) => n.strip_prefix(ERASED).and_then(|r| r.get(1..)),
+        _ => None,
+    }
+}
+
+/// How an erased type parameter is written in messages: `A`, `B`, ...
+fn erased_name(n: &str) -> Option<&str> {
+    n.strip_prefix(ERASED).and_then(|r| r.get(..1))
 }
 
 pub fn is_map_key(t: &Type) -> bool {
@@ -194,6 +217,23 @@ pub fn unify(pattern: &Type, actual: &Type, map: &mut HashMap<String, Type>) {
             }
         }
         _ => {}
+    }
+}
+
+/// Does `t` mention the type parameter `tp`?
+pub fn mentions(t: &Type, tp: &str) -> bool {
+    match t {
+        Type::Param(p) => p == tp,
+        Type::Array(i) | Type::Optional(i) | Type::Channel(i) | Type::Shared(i) | Type::Task(i) | Type::Async(i) => {
+            mentions(i, tp)
+        }
+        Type::Map(k, v) | Type::Result(k, v) => mentions(k, tp) || mentions(v, tp),
+        Type::Func(ps, r) => ps.iter().any(|p| mentions(p, tp)) || mentions(r, tp),
+        Type::Tuple(parts) => parts.iter().any(|p| mentions(p, tp)),
+        Type::Generic(_, args) | Type::Struct(_, args) | Type::Enum(_, args) | Type::Interface(_, args) => {
+            args.iter().any(|a| mentions(a, tp))
+        }
+        _ => false,
     }
 }
 

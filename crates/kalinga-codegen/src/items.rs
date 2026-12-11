@@ -4,13 +4,10 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use kalinga_sema::tast::TBody;
-use kalinga_sema::{Bound, Bounds, Signature, Type, class_trait, subst_sig};
+use kalinga_sema::{Bound, Bounds, MethodGenerics, Signature, Type, class_trait, object_parts, subst, subst_sig};
 use kalinga_syntax::ast::Program;
 
 use crate::{Gen, HEADER, RUNTIME, clone_if, fn_id, rid};
-
-/// Generated method bodies by (class, method); static methods are keyed `static name`.
-type Bodies = HashMap<(String, String), String>;
 
 impl Gen<'_> {
     pub(crate) fn program(&self, prog: &Program) -> String {
@@ -43,9 +40,8 @@ impl Gen<'_> {
         for name in &self.m.struct_order {
             self.struct_decl(&mut out, name);
         }
-        let (methods, inits, defaults) = self.class_bodies();
         for cname in &self.m.class_order {
-            self.class(&mut out, cname, &methods, &inits, &defaults);
+            self.class(&mut out, cname);
         }
         for f in &prog.functions {
             let Some(b) = self.t.functions.get(&f.name) else { continue };
@@ -126,7 +122,7 @@ impl Gen<'_> {
                     Bound::Show => " + __KlShow".to_string(),
                     Bound::Eq => " + __KlEq".to_string(),
                     Bound::Ord => " + __KlEq + __KlOrd".to_string(),
-                    Bound::Interface(i, args) => format!(" + __Has_{}", self.iface_path(i, args)),
+                    Bound::Interface(i, args) => format!(" + __Has_{}", self.path(i, args)),
                 };
             }
             b
@@ -137,11 +133,8 @@ impl Gen<'_> {
     fn interface_decl(&self, out: &mut String, iname: &str) {
         let info = &self.m.interfaces[iname];
         let _ = writeln!(out, "\n// interface {}", iname);
-        let supers: Vec<String> = info
-            .supers
-            .iter()
-            .map(|s| self.iface_path(s, info.super_args.get(s).map_or(&[], |a| a.as_slice())))
-            .collect();
+        let supers: Vec<String> =
+            info.supers.iter().map(|s| self.path(s, info.super_args.get(s).map_or(&[], |a| a.as_slice()))).collect();
         let bound = if supers.is_empty() { String::new() } else { format!(": {}", supers.join(" + ")) };
         let _ = writeln!(out, "trait {}{}{} {{", iname, self.generic_params(&info.tparams, None), bound);
         for (mname, sig) in &info.methods {
@@ -150,7 +143,8 @@ impl Gen<'_> {
             // A default body is the trait's default method.
             match self.t.iface_methods.get(&(iname.to_string(), mname.clone())) {
                 Some(b) => {
-                    let _ = writeln!(out, "{} {{\n{}    }}", head, self.body(b, 2));
+                    let body = self.with_params(erased(info.generic_methods.get(mname)), || self.body(b, 2));
+                    let _ = writeln!(out, "{} {{\n{}    }}", head, body);
                 }
                 None => {
                     let _ = writeln!(out, "{};", head);
@@ -187,10 +181,8 @@ impl Gen<'_> {
         // (impl's type parameters, the type, the interface's type arguments)
         let mut from: Vec<(String, Type, Vec<Type>)> = vec![];
         for c in &self.m.class_order {
-            if self.m.classes[c].tparams.is_empty()
-                && let Some(args) = self.m.class_iface_args(c, iname)
-            {
-                from.push((String::new(), Type::Class(c.clone()), args));
+            if let Some(args) = self.m.class_iface_args(c, iname) {
+                from.push((self.class_params(c), self.m.self_type(c), args));
             }
         }
         for j in &self.m.interface_order {
@@ -206,7 +198,7 @@ impl Gen<'_> {
                 out,
                 "impl{} __Has_{} for {} {{\n    fn __to_{}(&self) -> {} {{ {} }}\n}}",
                 params,
-                self.iface_path(iname, args),
+                self.path(iname, args),
                 self.rty(t),
                 iname,
                 self.rty(&iface),
@@ -222,7 +214,7 @@ impl Gen<'_> {
             if info.tparams.is_empty() { name.to_string() } else { format!("{}<{}>", name, info.tparams.join(", ")) };
         let _ = writeln!(out, "\n// enum {}", name);
         let _ = writeln!(out, "#[derive(Clone{})]", if plain { ", PartialEq" } else { "" });
-        let _ = writeln!(out, "enum {} {{", self_ty);
+        let _ = writeln!(out, "enum {}{} {{", name, self.generic_params(&info.tparams, None));
         for (v, fields) in &info.variants {
             if fields.is_empty() {
                 let _ = writeln!(out, "    {},", v);
@@ -318,7 +310,7 @@ impl Gen<'_> {
         // A struct with its own `equals` compares through it, not field by field.
         let own_eq = self.m.struct_writes(name, &Bound::Eq);
         let _ = writeln!(out, "#[derive(Clone{})]", if plain && !own_eq { ", PartialEq" } else { "" });
-        let _ = writeln!(out, "struct {} {{", self_ty);
+        let _ = writeln!(out, "struct {}{} {{", name, self.generic_params(&info.tparams, None));
         for (f, t) in &info.fields {
             let _ = writeln!(out, "    {}: {},", rid(f), self.rty(t));
         }
@@ -504,37 +496,53 @@ impl Gen<'_> {
         );
     }
 
-    /// Method, init and field-default code for every class. Bodies are generated once per
-    /// defining class and pasted into every subclass.
-    fn class_bodies(&self) -> (Bodies, HashMap<String, String>, Bodies) {
-        let mut methods = Bodies::new();
-        let mut inits = HashMap::new();
-        let mut defaults = Bodies::new();
-        for cname in &self.m.class_order {
-            let info = &self.m.classes[cname];
-            for (f, t) in &info.fields {
-                let key = (cname.clone(), f.clone());
-                let code = match self.t.field_defaults.get(&key) {
-                    Some(e) => self.expr(e),
-                    None => default_value(t),
-                };
-                defaults.insert(key, code);
-            }
-            for meth in &info.decl.methods {
-                let key = (cname.clone(), meth.name.clone());
-                let code = match (meth.is_static, self.t.methods.get(&key), self.t.statics.get(&key)) {
-                    (true, _, Some(b)) => self.body(b, 2),
-                    (false, Some(Some(b)), _) => self.body(b, 2),
-                    _ => "        unreachable!(\"abstract method\")\n".to_string(),
-                };
-                let key = if meth.is_static { (cname.clone(), format!("static {}", meth.name)) } else { key };
-                methods.insert(key, code);
-            }
-            if let Some(b) = self.t.inits.get(cname) {
-                inits.insert(cname.clone(), self.body(b, 2));
+    /// What type parameters stand for in the code that class `cname` gets from its ancestor
+    /// `a` (or from itself).
+    fn inherited_params(&self, cname: &str, a: &str) -> HashMap<String, String> {
+        self.m.ancestor_bindings(cname, a).iter().map(|(p, t)| (p.clone(), self.rty(t))).collect()
+    }
+
+    /// The body, in class `cname`, of the method `mname` that its ancestor `a` defines.
+    fn method_body(&self, cname: &str, a: &str, mname: &str) -> String {
+        let info = &self.m.classes[a];
+        if info.generated.contains(mname) {
+            return self.generated_body(a, mname);
+        }
+        let mut params = self.inherited_params(cname, a);
+        params.extend(erased(info.generic_methods.get(mname)));
+        match self.t.methods.get(&(a.to_string(), mname.to_string())) {
+            Some(Some(b)) => self.with_params(params, || self.body(b, 2)),
+            _ => "        unreachable!(\"abstract method\")\n".to_string(),
+        }
+    }
+
+    /// The value field `f` of type `t`, declared by ancestor `a`, starts with in class `cname`.
+    fn field_default(&self, cname: &str, a: &str, f: &str) -> String {
+        match self.t.field_defaults.get(&(a.to_string(), f.to_string())) {
+            Some(e) => self.with_params(self.inherited_params(cname, a), || self.expr(e)),
+            None => {
+                let field = self.m.classes[a].fields.iter().find(|(n, _)| n == f);
+                field.map_or("Default::default()".to_string(), |(_, t)| default_value(t))
             }
         }
-        (methods, inits, defaults)
+    }
+
+    /// `<T: Clone + 'static + ...>` for an `impl` for class `cname` (empty when not generic).
+    fn class_params(&self, cname: &str) -> String {
+        let info = &self.m.classes[cname];
+        self.generic_params(&info.tparams, Some(&info.bounds))
+    }
+
+    /// Class `cname` as a Rust type: `Stack<T>`.
+    fn class_path(&self, cname: &str) -> String {
+        self.ancestor_path(cname, cname, cname)
+    }
+
+    /// `name` with the type arguments class `cname` gives its ancestor `a`.
+    fn ancestor_path(&self, name: &str, cname: &str, a: &str) -> String {
+        let map = self.m.ancestor_bindings(cname, a);
+        let args: Vec<Type> = self.m.classes[a].tparams.iter().map(|p| subst(&Type::Param(p.clone()), &map)).collect();
+        self.path(name, &args)
     }
 
     fn is_cast_target(&self, class: &str) -> bool {
@@ -568,55 +576,48 @@ impl Gen<'_> {
         );
     }
 
-    fn class(
-        &self,
-        out: &mut String,
-        cname: &str,
-        methods: &Bodies,
-        inits: &HashMap<String, String>,
-        defaults: &Bodies,
-    ) {
+    fn class(&self, out: &mut String, cname: &str) {
         let info = &self.m.classes[cname];
         let generic = !info.tparams.is_empty();
-        let self_ty = if generic { format!("{}<{}>", cname, info.tparams.join(", ")) } else { cname.to_string() };
+        let self_ty = self.class_path(cname);
         let self_ptr = self.needs_self_ptr(cname);
         let _ = writeln!(out, "\n// ===== class {} =====", cname);
-        let _ = writeln!(out, "struct {} {{", self_ty);
+        // Types that mention a class trait need its type arguments to meet these bounds.
+        let _ = writeln!(out, "struct {}{} {{", cname, self.generic_params(&info.tparams, None));
         if self_ptr {
             let _ = writeln!(out, "    __self: std::rc::Weak<RefCell<{}>>,", self_ty);
         }
+        if generic {
+            let _ = writeln!(out, "    __types: std::marker::PhantomData<({},)>,", info.tparams.join(", "));
+        }
         for (f, t, _) in &self.m.all_fields(cname) {
-            let rt = if matches!(t, Type::Param(_)) { format!("Option<{}>", self.rty(t)) } else { self.rty(t) };
+            let rt = self.rty(t);
+            let rt = if self.m.is_wrapped_field(cname, f) { format!("Option<{}>", rt) } else { rt };
             let _ = writeln!(out, "    {}: {},", rid(f), rt);
         }
         out.push_str("}\n");
-        if generic {
-            let _ = writeln!(out, "impl{} {} {{", self.generic_params(&info.tparams, Some(&info.bounds)), self_ty);
-        } else {
-            self.class_trait_decl(out, cname);
-            let _ = writeln!(out, "impl {} {{", cname);
-        }
-        self.class_constructor(out, cname, &self_ty, self_ptr, defaults);
-        self.class_methods(out, cname, methods, inits);
+        self.class_trait_decl(out, cname);
+        let _ = writeln!(out, "impl{} {} {{", self.class_params(cname), self_ty);
+        self.class_constructor(out, cname, &self_ty, self_ptr);
+        self.class_methods(out, cname);
         out.push_str("}\n");
-        if !generic {
-            self.class_trait_impls(out, cname);
-            if self.m.class_has(cname, &Bound::Show) {
-                self.class_show(out, cname);
-            }
-            self.class_compare(out, cname);
+        self.class_trait_impls(out, cname);
+        if self.m.class_has(cname, &Bound::Show) {
+            self.class_show(out, cname);
         }
+        self.class_compare(out, cname);
     }
 
     /// The class's own Rust trait, for dynamic dispatch.
     fn class_trait_decl(&self, out: &mut String, cname: &str) {
         let info = &self.m.classes[cname];
-        let mut supers: Vec<String> = info.parent.iter().map(|p| class_trait(p)).collect();
+        let mut supers: Vec<String> =
+            info.parent.iter().map(|p| self.ancestor_path(&class_trait(p), cname, p)).collect();
         for i in &info.interfaces {
-            supers.push(self.iface_path(i, info.interface_args.get(i).map_or(&[], |a| a.as_slice())));
+            supers.push(self.path(i, info.interface_args.get(i).map_or(&[], |a| a.as_slice())));
         }
         let bound = if supers.is_empty() { String::new() } else { format!(": {}", supers.join(" + ")) };
-        let _ = writeln!(out, "trait {}{} {{", class_trait(cname), bound);
+        let _ = writeln!(out, "trait {}{}{} {{", class_trait(cname), self.generic_params(&info.tparams, None), bound);
         for (mname, sig) in self.m.new_trait_methods(cname) {
             let _ = writeln!(
                 out,
@@ -643,7 +644,7 @@ impl Gen<'_> {
         out.push_str("}\n");
     }
 
-    fn class_constructor(&self, out: &mut String, cname: &str, self_ty: &str, self_ptr: bool, defaults: &Bodies) {
+    fn class_constructor(&self, out: &mut String, cname: &str, self_ty: &str, self_ptr: bool) {
         let ctor = self.m.find_init(cname);
         let ctor_params = ctor.as_ref().map(|(_, s)| self.params_decl(s)).unwrap_or_default();
         let _ = writeln!(out, "    fn __new({}) -> Rc<RefCell<{}>> {{", ctor_params, self_ty);
@@ -652,8 +653,11 @@ impl Gen<'_> {
         if self_ptr {
             out.push_str("                __self: __w.clone(),\n");
         }
+        if !self.m.classes[cname].tparams.is_empty() {
+            out.push_str("                __types: std::marker::PhantomData,\n");
+        }
         for (f, _, owner) in &self.m.all_fields(cname) {
-            let default = defaults.get(&(owner.clone(), f.clone())).map_or("Default::default()", String::as_str);
+            let default = self.field_default(cname, owner, f);
             let _ = writeln!(out, "                {}: {},", rid(f), default);
         }
         out.push_str("            };\n");
@@ -667,21 +671,30 @@ impl Gen<'_> {
     /// for `Show`): `Dog(name: Rex, age: 3)`, base class fields first.
     fn generated_body(&self, owner: &str, method: &str) -> String {
         let fields = self.m.all_fields(owner);
+        // A field of `self`, as a value to borrow.
+        let own = |f: &str| {
+            let wrapped = self.m.is_wrapped_field(owner, f);
+            if wrapped { format!("__unset(self.{}.clone(), {:?})", rid(f), f) } else { format!("self.{}", rid(f)) }
+        };
         match method {
             "as_str" => {
                 let parts: Vec<String> = fields.iter().map(|(f, _, _)| format!("{}: {{}}", f)).collect();
                 let shows: Vec<String> =
-                    fields.iter().map(|(f, _, _)| format!(", __KlShow::__show(&self.{})", rid(f))).collect();
+                    fields.iter().map(|(f, _, _)| format!(", __KlShow::__show(&{})", own(f))).collect();
                 format!("        format!(\"{}({})\"{})\n", owner, parts.join(", "), shows.concat())
             }
             "equals" | "compare" => {
                 // `other` is the class that lists `Eq` / `Ord`; with subclasses it is a trait
                 // object, read through its getters.
-                let Type::Class(root) = &self.m.classes[owner].methods[method].params[0].1 else {
+                let Some((root, _)) = object_parts(&self.m.classes[owner].methods[method].params[0].1) else {
                     unreachable!("`{}` takes an object", method)
                 };
                 let read = |f: &str| {
-                    if self.m.has_subclasses(root) { format!("__o.__get_{}()", f) } else { format!("__o.{}", rid(f)) }
+                    if self.m.has_subclasses(root) {
+                        format!("__o.__get_{}()", f)
+                    } else {
+                        own(f).replace("self.", "__o.")
+                    }
                 };
                 let same = "std::ptr::eq(self as *const Self as *const u8, other.as_ptr() as *const u8)";
                 if method == "equals" {
@@ -689,7 +702,7 @@ impl Gen<'_> {
                         .m
                         .all_fields(root)
                         .iter()
-                        .map(|(f, _, _)| format!(" && __KlEq::__eq(&self.{}, &{})", rid(f), read(f)))
+                        .map(|(f, _, _)| format!(" && __KlEq::__eq(&{}, &{})", own(f), read(f)))
                         .collect();
                     format!(
                         "        if {} {{ return true; }}\n        let __o = other.borrow();\n        true{}\n",
@@ -701,7 +714,7 @@ impl Gen<'_> {
                         .m
                         .all_fields(root)
                         .iter()
-                        .map(|(f, _, _)| format!(".then_with(|| __KlOrd::__cmp(&self.{}, &{}))", rid(f), read(f)))
+                        .map(|(f, _, _)| format!(".then_with(|| __KlOrd::__cmp(&{}, &{}))", own(f), read(f)))
                         .collect();
                     format!(
                         "        if {} {{ return 0; }}\n        let __o = other.borrow();\n        std::cmp::Ordering::Equal{} as i64\n",
@@ -717,15 +730,17 @@ impl Gen<'_> {
     /// Objects whose class has `Eq` / `Ord` compare through `equals` / `compare` (the same
     /// object is always equal to itself, without calling them).
     fn class_compare(&self, out: &mut String, cname: &str) {
-        let ty = self.rty(&Type::Class(cname.to_string()));
+        let class = self.m.self_type(cname);
+        let (ty, params) = (self.rty(&class), self.class_params(cname));
         let arg = |b: &Bound| {
-            let root = self.m.capability_root(cname, b).expect("a class with the interface");
-            self.convert("o.clone()".into(), &Type::Class(cname.to_string()), &Type::Class(root))
+            let root = &self.m.capability_signature(cname, b).params[0].1;
+            self.convert("o.clone()".into(), &class, root)
         };
         if self.m.class_has(cname, &Bound::Eq) {
             let _ = writeln!(
                 out,
-                "impl __KlEq for {} {{\n    fn __eq(&self, o: &Self) -> bool {{ Rc::ptr_eq(self, o) || self.borrow_mut().equals({}) }}\n}}",
+                "impl{} __KlEq for {} {{\n    fn __eq(&self, o: &Self) -> bool {{ Rc::ptr_eq(self, o) || self.borrow_mut().equals({}) }}\n}}",
+                params,
                 ty,
                 arg(&Bound::Eq)
             );
@@ -733,7 +748,8 @@ impl Gen<'_> {
         if self.m.class_has(cname, &Bound::Ord) {
             let _ = writeln!(
                 out,
-                "impl __KlOrd for {} {{\n    fn __cmp(&self, o: &Self) -> std::cmp::Ordering {{\n        if Rc::ptr_eq(self, o) {{ std::cmp::Ordering::Equal }} else {{ self.borrow_mut().compare({}).cmp(&0) }}\n    }}\n}}",
+                "impl{} __KlOrd for {} {{\n    fn __cmp(&self, o: &Self) -> std::cmp::Ordering {{\n        if Rc::ptr_eq(self, o) {{ std::cmp::Ordering::Equal }} else {{ self.borrow_mut().compare({}).cmp(&0) }}\n    }}\n}}",
+                params,
                 ty,
                 arg(&Bound::Ord)
             );
@@ -744,31 +760,29 @@ impl Gen<'_> {
     fn class_show(&self, out: &mut String, cname: &str) {
         let _ = writeln!(
             out,
-            "impl __KlShow for {} {{\n    fn __show(&self) -> String {{ self.borrow_mut().as_str() }}\n}}",
-            self.rty(&Type::Class(cname.to_string()))
+            "impl{} __KlShow for {} {{\n    fn __show(&self) -> String {{ self.borrow_mut().as_str() }}\n}}",
+            self.class_params(cname),
+            self.rty(&self.m.self_type(cname))
         );
     }
 
     /// Every ancestor's methods under their own names, statics, and virtual methods that
     /// resolve to the most-derived body.
-    fn class_methods(&self, out: &mut String, cname: &str, methods: &Bodies, inits: &HashMap<String, String>) {
+    fn class_methods(&self, out: &mut String, cname: &str) {
         let info = &self.m.classes[cname];
         for a in &self.m.ancestors(cname) {
             let ainfo = &self.m.classes[a];
-            if let (Some(sig), Some(body)) = (&ainfo.init, inits.get(a)) {
+            let up = self.m.ancestor_bindings(cname, a);
+            if let (Some(sig), Some(b)) = (&ainfo.init, self.t.inits.get(a)) {
+                let sig = &subst_sig(sig, &up);
+                let body = self.with_params(self.inherited_params(cname, a), || self.body(b, 2));
                 let _ = writeln!(out, "    fn __{}__init(&mut self{}) {{\n{}    }}", a, self.comma_params(sig), body);
             }
             let mut names: Vec<&String> = ainfo.methods.keys().collect();
             names.sort();
             for mname in names {
-                let sig = &ainfo.methods[mname];
-                let generated;
-                let body = if ainfo.generated.contains(mname) {
-                    generated = self.generated_body(a, mname);
-                    generated.as_str()
-                } else {
-                    methods.get(&(a.clone(), mname.clone())).map_or("", String::as_str)
-                };
+                let sig = &subst_sig(&ainfo.methods[mname], &up);
+                let body = self.method_body(cname, a, mname);
                 let _ = writeln!(
                     out,
                     "    fn __{}__{}(&mut self{}){} {{\n{}    }}",
@@ -783,14 +797,14 @@ impl Gen<'_> {
         let mut statics: Vec<(&String, &Signature)> = info.statics.iter().collect();
         statics.sort_by(|a, b| a.0.cmp(b.0));
         for (mname, sig) in statics {
-            let body = methods.get(&(cname.to_string(), format!("static {}", mname))).map_or("", String::as_str);
+            let body = self.t.statics.get(&(cname.to_string(), mname.clone())).map(|b| self.body(b, 2));
             let _ = writeln!(
                 out,
                 "    fn __s_{}({}){} {{\n{}    }}",
                 mname,
                 self.params_decl(sig),
                 self.fn_ret(&sig.ret, info.async_statics.contains(mname)),
-                body
+                body.unwrap_or_default()
             );
         }
         for (mname, owner, sig) in self.m.method_table(cname) {
@@ -810,6 +824,7 @@ impl Gen<'_> {
     /// The traits of every ancestor and every interface, forwarding to the methods.
     fn class_trait_impls(&self, out: &mut String, cname: &str) {
         let ancestors = self.m.ancestors(cname);
+        let (params, self_ty) = (self.class_params(cname), self.class_path(cname));
         let forward = |out: &mut String, mname: &str, sig: &Signature| {
             let names = self.params_names(sig);
             let args = if names.is_empty() { String::new() } else { format!(", {}", names) };
@@ -825,14 +840,23 @@ impl Gen<'_> {
             );
         };
         for a in &ancestors {
-            let _ = writeln!(out, "impl {} for {} {{", class_trait(a), cname);
+            let up = self.m.ancestor_bindings(cname, a);
+            let tr = self.ancestor_path(&class_trait(a), cname, a);
+            let _ = writeln!(out, "impl{} {} for {} {{", params, tr, self_ty);
             for (mname, sig) in self.m.new_trait_methods(a) {
-                forward(out, &mname, &sig);
+                forward(out, &mname, &subst_sig(&sig, &up));
             }
             for (f, t) in &self.m.classes[a].fields {
-                let get = clone_if(format!("self.{}", rid(f)), t);
-                let _ = writeln!(out, "    fn __get_{}(&self) -> {} {{ {} }}", f, self.rty(t), get);
-                let _ = writeln!(out, "    fn __set_{}(&mut self, v: {}) {{ self.{} = v; }}", f, self.rty(t), rid(f));
+                let wrapped = self.m.is_wrapped_field(a, f);
+                let t = &subst(t, &up);
+                let (get, set) = if wrapped {
+                    (format!("__unset(self.{}.clone(), {:?})", rid(f), f), "Some(v)")
+                } else {
+                    (clone_if(format!("self.{}", rid(f)), t), "v")
+                };
+                let ty = self.rty(t);
+                let _ = writeln!(out, "    fn __get_{}(&self) -> {} {{ {} }}", f, ty, get);
+                let _ = writeln!(out, "    fn __set_{}(&mut self, v: {}) {{ self.{} = {}; }}", f, ty, rid(f), set);
             }
             if self.m.classes[a].parent.is_none() {
                 for target in ancestors.iter().filter(|t| self.is_cast_target(t)) {
@@ -843,7 +867,7 @@ impl Gen<'_> {
         }
         for iname in self.m.all_interfaces(cname) {
             let args = self.m.class_iface_args(cname, &iname).unwrap_or_default();
-            let _ = writeln!(out, "impl {} for {} {{", self.iface_path(&iname, &args), cname);
+            let _ = writeln!(out, "impl{} {} for {} {{", params, self.path(&iname, &args), self_ty);
             let map = self.m.iface_bindings(&iname, &args);
             // Methods the class does not define keep the interface's default.
             let defined =
@@ -859,6 +883,11 @@ impl Gen<'_> {
             out.push_str("}\n");
         }
     }
+}
+
+/// What a method's own type parameters stand for in its body: the runtime's box.
+fn erased(generics: Option<&MethodGenerics>) -> HashMap<String, String> {
+    generics.into_iter().flat_map(|g| &g.tparams).map(|t| (t.clone(), "__Any".to_string())).collect()
 }
 
 /// `<T: Clone + 'static + Trait, ...>` for an impl of `Trait` on a generic type (empty when

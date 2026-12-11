@@ -14,7 +14,19 @@
 - **Tuples in `match`**: `match (a, b) { (0, _) => ..., (n, true) => ... }`, with variants,
   literals, names and nested tuples as parts. Missing cases and arms that can never run
   are errors. See [Enums and match](docs/08-enums-and-match.md#matching-tuples).
+- **Generic classes with inheritance**: `class Loud<T: Show> : Shelf<T>` and
+  `class Numbers : Shelf<int>` extend a generic class, and a generic class can implement
+  interfaces (`class Shelf<T> : Store<T>`), be `abstract`, and list `Show`, `Eq` and `Ord`.
+  See [Generics](docs/13-generics.md#inheritance-and-interfaces).
+- **Methods with type parameters**, in classes and interfaces:
+  `fn map<R>(f: fn(T) -> R) -> [R]`. See
+  [Generics](docs/13-generics.md#methods-with-type-parameters).
+- The type arguments of a call are also learnt from an object's base classes and
+  interfaces: a `Numbers` given to `fn dump<T>(s: Store<T>)` says that `T` is `int`.
 - `.` on an optional is an error that suggests `?.`.
+
+### Fixed
+- A generic class that does not use its type parameter in a field compiles.
 
 ### Editor
 - Completion after `?.`, and a `matcht` snippet for matching a tuple.

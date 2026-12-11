@@ -1,0 +1,5 @@
+class Shelf<T> {}
+
+class Books : Shelf {}
+
+fn main() {}

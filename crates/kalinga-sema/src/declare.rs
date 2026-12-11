@@ -10,7 +10,7 @@ use kalinga_syntax::ast::*;
 use kalinga_syntax::error::{Diagnostic, Result, Span, err};
 
 use crate::model::*;
-use crate::types::{Signature, Type, subst_sig};
+use crate::types::{Signature, Type, erased_param, mentions, subst_sig};
 
 impl Model {
     /// `require_main` is false when only checking a file, which may be a library
@@ -92,18 +92,7 @@ impl Model {
 
     /// Type parameters must be uppercase, distinct and not shadow a type.
     fn check_tparams(&self, tps: &[String], pos: Span) -> Result<()> {
-        for (i, t) in tps.iter().enumerate() {
-            if !t.starts_with(|c: char| c.is_uppercase()) {
-                return err(format!("type parameters must start with an uppercase letter: `{}`", t), pos);
-            }
-            if self.names.contains(t) || RESERVED_TYPES.contains(&t.as_str()) {
-                return err(format!("type parameter `{}` has the same name as a type", t), pos);
-            }
-            if tps[..i].contains(t) {
-                return err(format!("type parameter `{}` listed twice", t), pos);
-            }
-        }
-        Ok(())
+        check_tparams(&self.names, tps, pos)
     }
 
     fn declare_enums(&mut self, prog: &Program) -> Result<()> {
@@ -301,11 +290,22 @@ impl Model {
             self.check_tparams(&i.tparams, i.pos)?;
             let resolve = |t: &TypeExpr| resolve_type(t, &self.names, &i.tparams);
             let mut methods: Vec<(String, Signature)> = Vec::new();
+            let mut generic_methods = HashMap::new();
             for s in &i.methods {
                 if methods.iter().any(|(n, _)| n == &s.name) {
                     return err(format!("method `{}` declared twice in `{}`", s.name, i.name), s.pos);
                 }
-                methods.push((s.name.clone(), signature(&s.params, &s.ret, &resolve)?));
+                let head = MethodHead {
+                    name: &s.name,
+                    tparams: &s.tparams,
+                    bounds: &s.bounds,
+                    params: &s.params,
+                    ret: &s.ret,
+                    pos: s.pos,
+                };
+                let (sig, generics) = method_signature(&head, &self.names, &i.tparams)?;
+                methods.push((s.name.clone(), sig));
+                generic_methods.extend(generics.map(|g| (s.name.clone(), g)));
             }
             let mut supers = Vec::new();
             let mut super_args = HashMap::new();
@@ -322,7 +322,8 @@ impl Model {
                 }
             }
             let defaults = i.methods.iter().filter(|m| m.body.is_some()).map(|m| m.name.clone()).collect();
-            let info = InterfaceInfo { tparams: i.tparams.clone(), methods, supers, super_args, defaults };
+            let tparams = i.tparams.clone();
+            let info = InterfaceInfo { tparams, methods, generic_methods, supers, super_args, defaults };
             self.interfaces.insert(i.name.clone(), info);
             self.interface_order.push(i.name.clone());
         }
@@ -437,13 +438,8 @@ impl Model {
     fn declare_classes(&mut self, prog: &Program) -> Result<()> {
         for c in &prog.classes {
             self.check_tparams(&c.tparams, c.pos)?;
-            if !c.tparams.is_empty() {
-                if !c.bases.is_empty() {
-                    return err("generic classes cannot extend classes or implement interfaces (yet)", c.bases[0].1);
-                }
-                if c.is_abstract || c.methods.iter().any(|m| m.is_static) {
-                    return err("generic classes cannot be abstract or have `static fn`s (yet)", c.pos);
-                }
+            if let Some(m) = c.methods.iter().find(|m| m.is_static && !c.tparams.is_empty()) {
+                return err("generic classes cannot have `static fn`s (yet)", m.pos);
             }
             let info = class_info(c, &self.names)?;
             self.classes.insert(c.name.clone(), info);
@@ -548,7 +544,7 @@ impl Model {
         let interfaces = self.all_interfaces(name);
         for meth in info.decl.methods.iter().filter(|m| !m.is_static) {
             let sig = &info.methods[&meth.name];
-            let inherited = info.parent.as_ref().and_then(|p| self.find_method(p, &meth.name));
+            let inherited = self.find_super_method(name, &meth.name);
             if inherited.is_none()
                 && let Some(iname) =
                     interfaces.iter().find(|i| self.interfaces[*i].methods.iter().any(|(n, _)| n == &meth.name))
@@ -588,8 +584,11 @@ impl Model {
             }
             match (inherited, meth.is_override) {
                 (Some((owner, psig)), true) if !psig.same_shape(sig) => {
+                    let parent = info.parent.as_deref().unwrap_or_default();
+                    let generics = self.method_generics(parent, &meth.name);
+                    let want = generics.map_or_else(|| psig.describe(), |g| g.describe());
                     return err(
-                        format!("override of `{}` must match `{}.{}{}`", meth.name, owner, meth.name, psig.describe()),
+                        format!("override of `{}` must match `{}.{}{}`", meth.name, owner, meth.name, want),
                         meth.pos,
                     );
                 }
@@ -639,17 +638,19 @@ impl Model {
                 let map = self.iface_bindings(&iname, &iargs);
                 for (mname, isig) in &self.interfaces[&iname].methods {
                     let isig = &subst_sig(isig, &map);
+                    let generics = self.interfaces[&iname].generic_methods.get(mname);
+                    let want = || generics.map_or_else(|| isig.describe(), |g| g.subst(&map).describe());
                     match self.find_method(name, mname) {
                         None if self.interfaces[&iname].defaults.contains(mname) => {}
                         None => {
                             return err(
-                                format!("`{}` does not implement `{}.{}{}`", name, iname, mname, isig.describe()),
+                                format!("`{}` does not implement `{}.{}{}`", name, iname, mname, want()),
                                 info.decl.pos,
                             );
                         }
                         Some((_, sig)) if !sig.same_shape(isig) => {
                             return err(
-                                format!("`{}.{}` must match `{}.{}{}`", name, mname, iname, mname, isig.describe()),
+                                format!("`{}.{}` must match `{}.{}{}`", name, mname, iname, mname, want()),
                                 info.decl.pos,
                             );
                         }
@@ -700,6 +701,7 @@ impl Model {
     /// (it would never finish).
     fn check_generated(&self, name: &str) -> Result<()> {
         let info = &self.classes[name];
+        let bound = |p: &str, bs: &[Bound]| info.bounds.get(p).is_some_and(|of| of.iter().any(|b| bs.contains(b)));
         for (cap, method) in CAPABILITIES {
             if !info.generated.contains(*method) {
                 continue;
@@ -720,15 +722,15 @@ impl Model {
                     );
                 }
                 let (ok, what) = match *cap {
-                    "Show" => (self.showable_with(&t, &|_| false), "shown"),
-                    "Eq" => (self.comparable_with(&t, &|_| false), "compared"),
-                    _ => (self.ordered_with(&t, &|_| false), "ordered"),
+                    "Show" => (self.showable_with(&t, &|p| bound(p, &[Bound::Show])), "shown"),
+                    "Eq" => (self.comparable_with(&t, &|p| bound(p, &[Bound::Eq, Bound::Ord])), "compared"),
+                    _ => (self.ordered_with(&t, &|p| bound(p, &[Bound::Ord])), "ordered"),
                 };
                 if !ok {
-                    let give = if matches!(t, Type::Class(_)) {
-                        format!("give `{}` `: {}`, or ", t, cap)
-                    } else {
-                        String::new()
+                    let give = match &t {
+                        Type::Class(_) => format!("give `{}` `: {}`, or ", t, cap),
+                        Type::Param(p) => format!("add a bound `<{}: {}>`, or ", p, cap),
+                        _ => String::new(),
                     };
                     return err(
                         format!("field `{}` of type `{}` cannot be {}; {}{} in `{}`", f, t, what, give, write, name),
@@ -738,6 +740,96 @@ impl Model {
             }
         }
         Ok(())
+    }
+}
+
+/// Type parameters must be uppercase, distinct and not shadow a type.
+fn check_tparams(names: &TypeNames, tps: &[String], pos: Span) -> Result<()> {
+    for (i, t) in tps.iter().enumerate() {
+        if !t.starts_with(|c: char| c.is_uppercase()) {
+            return err(format!("type parameters must start with an uppercase letter: `{}`", t), pos);
+        }
+        if names.contains(t) || RESERVED_TYPES.contains(&t.as_str()) {
+            return err(format!("type parameter `{}` has the same name as a type", t), pos);
+        }
+        if tps[..i].contains(t) {
+            return err(format!("type parameter `{}` listed twice", t), pos);
+        }
+    }
+    Ok(())
+}
+
+/// A method of a class or interface that has the type parameters `outer`.
+struct MethodHead<'a> {
+    name: &'a str,
+    tparams: &'a [String],
+    bounds: &'a [BoundDecl],
+    params: &'a [Param],
+    ret: &'a TypeExpr,
+    pos: Span,
+}
+
+/// A method's signature, with its own type parameters (if any) erased, and those as written.
+fn method_signature(
+    m: &MethodHead,
+    names: &TypeNames,
+    outer: &[String],
+) -> Result<(Signature, Option<MethodGenerics>)> {
+    let tps: Vec<String> = outer.iter().chain(m.tparams).cloned().collect();
+    let sig = signature(m.params, m.ret, &|t| resolve_type(t, names, &tps))?;
+    if m.tparams.is_empty() {
+        return Ok((sig, None));
+    }
+    check_tparams(names, m.tparams, m.pos)?;
+    if let Some(t) = m.tparams.iter().find(|t| outer.contains(t)) {
+        return err(format!("type parameter `{}` of `{}` is already one of its type's; rename it", t, m.name), m.pos);
+    }
+    let bounds = resolve_bounds(m.bounds, names, &tps)?;
+    let mut erased = HashMap::new();
+    for (i, t) in m.tparams.iter().enumerate() {
+        let of = bounds.get(t).map(Vec::as_slice).unwrap_or_default();
+        if of.iter().any(|b| matches!(b, Bound::Interface(..))) {
+            return err(
+                format!(
+                    "`{}` in `{}`: a method's type parameter can only be bound to `Show`, `Eq` or `Ord`",
+                    t, m.name
+                ),
+                m.pos,
+            );
+        }
+        let letters: String = [("s", Bound::Show), ("e", Bound::Eq), ("o", Bound::Ord)]
+            .iter()
+            .filter(|(_, b)| of.contains(b) || (*b == Bound::Eq && of.contains(&Bound::Ord)))
+            .map(|(l, _)| *l)
+            .collect();
+        for used in sig.params.iter().map(|(_, t)| t).chain([&sig.ret]) {
+            if !erasable(used, t) {
+                return err(
+                    format!(
+                        "`{}` in `{}`: a method's type parameter can be used on its own and in arrays, maps, optionals, tuples, results and function types, but not in `{}`",
+                        t, m.name, used
+                    ),
+                    m.pos,
+                );
+            }
+        }
+        erased.insert(t.clone(), erased_param(i, &letters));
+    }
+    let calls = m.tparams.iter().map(|t| (t.clone(), Type::Param(call_param(t)))).collect();
+    let generics = MethodGenerics { tparams: m.tparams.to_vec(), bounds, sig: subst_sig(&sig, &calls) };
+    Ok((subst_sig(&sig, &erased), Some(generics)))
+}
+
+/// Can values of type `t`, which may use the type parameter `tp`, be converted to and from
+/// ones with `tp` erased?
+fn erasable(t: &Type, tp: &str) -> bool {
+    match t {
+        Type::Array(i) | Type::Optional(i) => erasable(i, tp),
+        Type::Map(k, v) | Type::Result(k, v) => erasable(k, tp) && erasable(v, tp),
+        Type::Tuple(parts) => parts.iter().all(|p| erasable(p, tp)),
+        Type::Func(ps, r) => ps.iter().all(|p| erasable(p, tp)) && erasable(r, tp),
+        Type::Param(_) => true,
+        other => !mentions(other, tp),
     }
 }
 
@@ -1001,15 +1093,29 @@ fn struct_ops(st: &StructDecl, resolve: &dyn Fn(&TypeExpr) -> Result<Type>) -> R
 fn class_info(c: &ClassDecl, names: &TypeNames) -> Result<ClassInfo> {
     let resolve = |t: &TypeExpr| resolve_type(t, names, &c.tparams);
     let (parent, interfaces, interface_args, capabilities) = class_bases(c, names, &resolve)?;
+    let (parent, parent_args) = match parent {
+        Some((p, args)) => (Some(p), args),
+        None => (None, vec![]),
+    };
     let fields = class_fields(c, &resolve)?;
     let mut methods = HashMap::new();
+    let mut generic_methods = HashMap::new();
     let mut statics = HashMap::new();
     for meth in &c.methods {
         if methods.contains_key(&meth.name) || statics.contains_key(&meth.name) {
             return err(format!("method `{}` defined twice in `{}`", meth.name, c.name), meth.pos);
         }
         check_method_modifiers(c, meth)?;
-        let sig = signature(&meth.params, &meth.ret, &resolve)?;
+        let head = MethodHead {
+            name: &meth.name,
+            tparams: &meth.tparams,
+            bounds: &meth.bounds,
+            params: &meth.params,
+            ret: &meth.ret,
+            pos: meth.pos,
+        };
+        let (sig, generics) = method_signature(&head, names, &c.tparams)?;
+        generic_methods.extend(generics.map(|g| (meth.name.clone(), g)));
         if meth.is_static {
             statics.insert(meth.name.clone(), sig);
         } else {
@@ -1026,10 +1132,12 @@ fn class_info(c: &ClassDecl, names: &TypeNames) -> Result<ClassInfo> {
     Ok(ClassInfo {
         decl: c.clone(),
         parent,
+        parent_args,
         interfaces,
         interface_args,
         fields,
         methods,
+        generic_methods,
         statics,
         private_fields: c.fields.iter().filter(|f| f.is_private).map(|f| f.name.clone()).collect(),
         private_set_fields: c.fields.iter().filter(|f| f.is_private_set).map(|f| f.name.clone()).collect(),
@@ -1047,19 +1155,14 @@ fn class_info(c: &ClassDecl, names: &TypeNames) -> Result<ClassInfo> {
     })
 }
 
-/// The base class (at most one) and the interfaces listed after `:`.
-/// The base class, the interfaces, and the type arguments of the generic interfaces.
+/// What is listed after `:`: the base class (at most one, with its type arguments), the
+/// interfaces, the type arguments of the generic interfaces, and the built-in interfaces.
 #[allow(clippy::type_complexity)]
 fn class_bases(
     c: &ClassDecl,
     names: &TypeNames,
     resolve: &dyn Fn(&TypeExpr) -> Result<Type>,
-) -> Result<(Option<String>, Vec<String>, HashMap<String, Vec<Type>>, Vec<Bound>)> {
-    for ((b, pos), args) in c.bases.iter().zip(&c.base_args) {
-        if names.generic.contains_key(b) || (names.classes.contains(b) && !args.is_empty()) {
-            return err(format!("`{}` is generic and cannot be extended (yet)", b), *pos);
-        }
-    }
+) -> Result<(Option<(String, Vec<Type>)>, Vec<String>, HashMap<String, Vec<Type>>, Vec<Bound>)> {
     let mut parent = None;
     let mut interfaces = Vec::new();
     let mut interface_args = HashMap::new();
@@ -1078,7 +1181,11 @@ fn class_bases(
             if b == &c.name {
                 return err("a class cannot extend itself", *pos);
             }
-            parent = Some(b.clone());
+            let targs = match resolve(&TypeExpr::Named(b.clone(), args.clone(), *pos))? {
+                Type::Generic(_, targs) => targs,
+                _ => vec![],
+            };
+            parent = Some((b.clone(), targs));
         } else if names.ifaces.contains(b) {
             if interfaces.contains(b) {
                 return err(format!("interface `{}` listed twice", b), *pos);
@@ -1136,6 +1243,9 @@ fn check_method_modifiers(c: &ClassDecl, meth: &FnDecl) -> Result<()> {
     }
     if meth.is_abstract && (meth.is_private || meth.is_static) {
         return err("an abstract method cannot be `private` or `static`", meth.pos);
+    }
+    if meth.is_static && !meth.tparams.is_empty() {
+        return err("a `static fn` cannot have type parameters (yet); use a top-level `fn`", meth.pos);
     }
     if meth.is_static && meth.is_override {
         return err("a `static fn` cannot override", meth.pos);

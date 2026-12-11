@@ -1,0 +1,7 @@
+class Stack<T> {
+    static fn make() -> int {
+        return 1
+    }
+}
+
+fn main() {}

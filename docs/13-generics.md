@@ -239,9 +239,137 @@ Interfaces and enums can be generic too: see
 [generic interfaces](11-interfaces.md#generic-interfaces) and
 [generic enums](08-enums-and-match.md#generic-enums).
 
+## Inheritance and interfaces
+
+A generic class can extend another class and implement interfaces, and other classes can
+extend it. Write the type arguments of the base after its name: types, or the class's own
+type parameters.
+
+```kalinga
+interface Store<T> {
+    fn put(x: T)
+    fn count() -> int
+}
+
+class Shelf<T> : Store<T> {
+    var items: [T] = []
+
+    override fn put(x: T) {
+        self.items.push(x)
+    }
+
+    override fn count() -> int {
+        return self.items.len()
+    }
+}
+
+// Still generic: passes its own `T` on.
+class LoudShelf<T: Show> : Shelf<T> {
+    override fn put(x: T) {
+        println("put {x}")
+        super.put(x)
+    }
+}
+
+// Not generic: a shelf of numbers.
+class Numbers : Shelf<int> {
+    fn total() -> int {
+        var sum = 0
+        for x in self.items {
+            sum += x
+        }
+        return sum
+    }
+}
+
+fn fill(s: Store<int>) {
+    s.put(1)
+    s.put(2)
+}
+
+fn main() {
+    n = Numbers()
+    loud = LoudShelf<int>()
+    fill(n)
+    fill(loud)
+    println(n.total(), loud.count())
+    shelves: [Shelf<int>] = [n, loud]
+    println(shelves.len(), shelves[0] is Numbers)
+}
+```
+
+```text
+put 1
+put 2
+3 2
+2 true
+```
+
+- A `Numbers` is a `Shelf<int>` and a `Store<int>`, but not a `Shelf<str>`.
+- Type arguments must meet the base's bounds: `class Kennel : LoudShelf<Dog>` is an error
+  unless `Dog` has `Show`.
+- A generic class can be `abstract`, and can list `Show`, `Eq` and `Ord`. Methods those
+  generate use every field, so a field of type `T` needs `<T: Show>` (or `Eq`, `Ord`).
+- `as` and `is` take a class that is not generic (`x is Numbers`).
+
+## Methods with type parameters
+
+A method of a class or an interface can have type parameters of its own, besides those of
+its type:
+
+```kalinga
+interface Seq<T> {
+    fn items() -> [T]
+
+    fn map<R>(f: fn(T) -> R) -> [R] {
+        var out: [R] = []
+        for x in self.items() {
+            out.push(f(x))
+        }
+        return out
+    }
+}
+
+class Range : Seq<int> {
+    to: int
+
+    init(to: int) {
+        self.to = to
+    }
+
+    override fn items() -> [int] {
+        var out: [int] = []
+        for i in 0..self.to {
+            out.push(i)
+        }
+        return out
+    }
+}
+
+fn main() {
+    r = Range(4)
+    println(r.map(fn(x) => x * x))
+    println(r.map(fn(x) => "n{x}"))
+}
+```
+
+```text
+[0, 1, 4, 9]
+[n0, n1, n2, n3]
+```
+
+The compiler learns them from the arguments and the expected type; they cannot be written
+in the call. An override has the same number of type parameters with the same bounds (their
+names may differ).
+
+In the parameters and the result, such a type can be used on its own and in arrays, maps,
+optionals, tuples, results and function types, but not as another type's argument
+(`Shelf<R>`). Its bounds can only be `Show`, `Eq` and `Ord`.
+
 ## Limits in this version
 
-- Generic classes cannot extend other classes, be extended, or implement interfaces.
+- Generic classes cannot have `static` members.
+- `static fn`s and struct methods cannot have type parameters of their own.
 
 ---
 

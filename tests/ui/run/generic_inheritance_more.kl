@@ -1,0 +1,165 @@
+interface Filter<T> {
+    fn keep(x: T) -> bool
+
+    fn both(other: Filter<T>) -> str {
+        return "both"
+    }
+}
+
+class Always<T> : Filter<T> {
+    override fn keep(x: T) -> bool {
+        return true
+    }
+}
+
+class Node<T> {
+    var value: T
+    var next: Node<T>? = none
+    var on: fn(T) -> str = fn(x) => "?"
+
+    init(value: T) {
+        self.value = value
+    }
+
+    fn walk(f: fn(T)) {
+        f(self.value)
+        if n = self.next {
+            n.walk(f)
+        }
+    }
+
+    fn tag() -> str {
+        return self.on(self.value)
+    }
+
+    fn conv<R>(f: fn(T) -> R) -> Node<int>? {
+        r = f(self.value)
+        other = wrap(r)
+        println(other.len(), self.same(r, r).len())
+        return none
+    }
+
+    fn same<R>(a: R, b: R) -> [R] {
+        g = fn() => [a, b]
+        return g()
+    }
+}
+
+fn wrap<T>(x: T) -> [T] {
+    return [x]
+}
+
+class Big<T> : Node<[T]> {
+    init(x: T) {
+        super([x])
+    }
+}
+
+class Bigger : Big<str> {
+    init() {
+        super("z")
+    }
+
+    override fn tag() -> str {
+        return "bigger {self.value} {super.tag()}"
+    }
+}
+
+struct Holder<T> {
+    n: Node<T>
+    f: Filter<T>
+}
+
+enum Tree<T> {
+    Leaf(n: Node<T>)
+    Two(a: Tree<T>, b: Tree<T>)
+}
+
+class Counter<T> {
+    var n: int = 0
+
+    fn add(x: T) {
+        self.n += 1
+    }
+}
+
+abstract class Repo<K: Show, V> {
+    var rows: [V] = []
+
+    abstract fn key(v : V) -> K
+
+    fn save(v: V) -> Repo<K, V> {
+        self.rows.push(v)
+        println("saved {self.key(v)}")
+        return self
+    }
+
+    fn find(want: str) -> V? {
+        for r in self.rows {
+            if str(self.key(r)) == want {
+                return r
+            }
+        }
+        return none
+    }
+}
+
+class User {
+    id: int
+    name: str
+
+    init(id: int, name: str) {
+        self.id = id
+        self.name = name
+    }
+}
+
+class Users : Repo<int, User> {
+    override fn key(v: User) -> int {
+        return v.id
+    }
+}
+
+fn logged<T: Show>(n: Node<T>) -> [str] {
+    return n.same(str(n.value), "x")
+}
+
+fn pick<T>(n: Node<T>) -> [T] {
+    return n.same(n.value, n.value)
+}
+
+fn main() {
+    a = Always<int>()
+    println(a.keep(1), a.both(a))
+    n: Node<int> = Node(1)
+    n.next = Node(2)
+    n.walk(fn(x) => println(x))
+    n.on = fn(x) => "v{x}"
+    println(n.tag(), n.conv(fn(x) => x + 1) == none)
+    b = Bigger()
+    println(b.tag(), b.value)
+    b.on = fn(x) => "{x.len()}"
+    println(b.tag())
+    c: Node<[str]> = b
+    println(c.tag(), c.value, c is Bigger, logged(n), pick(c))
+    if d = c.next?.next {
+        println("no")
+    }
+    h = Holder(n, a)
+    println(h.n.value, h.f.keep(3))
+    t = Tree.Two(Tree.Leaf(n), Tree.Leaf(Node(5)))
+    match t {
+        Two(a, _) => println("x")
+        _ => println("y")
+    }
+    k = Counter<str>()
+    k.add("q")
+    println(k.n)
+    u = Users()
+    u.save(User(1, "ann")).save(User(2, "bob"))
+    println(u.find("2")?.name, u.find("9")?.name)
+    f: Filter<str> = Always()
+    println(f.keep("s"))
+    xs: [Filter<str>] = [Always(), Always<str>()]
+    println(xs.len())
+}

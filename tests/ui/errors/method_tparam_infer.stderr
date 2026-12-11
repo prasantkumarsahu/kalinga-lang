@@ -1,0 +1,3 @@
+tests/ui/errors/method_tparam_infer.kl:8:20: error: cannot tell what `R` is for `none_of`; give the result a type, e.g. `x: [int] = ...`
+8 |     println(Maker().none_of())
+  |                    ^

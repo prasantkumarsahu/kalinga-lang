@@ -1,0 +1,37 @@
+// `Show`, `Eq` and `Ord` with generic classes and inheritance.
+class Base : Show, Eq {
+    n: int = 1
+}
+
+class Tag<T: Show> : Base {
+    t: T
+
+    init(t: T) {
+        self.t = t
+    }
+}
+
+class Level<T: Ord + Show> : Ord, Show {
+    v: T
+
+    init(v: T) {
+        self.v = v
+    }
+}
+
+class High<T: Ord + Show> : Level<T> {
+    name: str = "high"
+
+    init(v: T) {
+        super(v)
+    }
+}
+
+fn main() {
+    println(Tag("a"), Tag([1, 2]))
+    b: Base = Tag(3)
+    println(b, b == Base())
+    var ls: [Level<int>] = [Level(3), High(1), Level(2)]
+    ls.sort()
+    println(ls, ls[0] < ls[1], ls.contains(Level(2)))
+}

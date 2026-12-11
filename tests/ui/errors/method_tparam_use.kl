@@ -1,0 +1,9 @@
+class Shelf<T> {}
+
+class Maker {
+    fn make<R>(x: R) -> Shelf<R> {
+        return Shelf()
+    }
+}
+
+fn main() {}

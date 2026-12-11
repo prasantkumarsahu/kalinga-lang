@@ -1,0 +1,11 @@
+[n3, n1, n2]
+[4, 2, 3]
+6 312
+6
+[2, 1] (a, 1.5) Err(bad) {a: [1], b: [1]} none
+[bb!, a!] [2, 1]
+4
+[BB, A]
+[Opt(v: 1), Opt(v: 3)] true true
+true Cell(v: [1], n: 2) Sub(v: s, n: 2, w: 5)
+Sub(v: s, n: 2, w: 5) false
