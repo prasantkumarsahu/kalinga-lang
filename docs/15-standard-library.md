@@ -1,8 +1,10 @@
-# 15. Standard Library: Math, Random, Time, Files
+# 15. Standard Library: Math, Random, Time, Files, JSON, HTTP
 
 Three built-in libraries are always available: `Math`, `Random` and `Time`. They are used
 like static methods: `Math.sqrt(2.0)`. Files and folders come with `import "std/fs"`
-([below](#files-and-folders-stdfs)), and values that keep each other up to date with
+([below](#files-and-folders-stdfs)), JSON with `import "std/json"`
+([below](#json-stdjson)), HTTP requests with `import "std/http"`
+([below](#http-stdhttp)), and values that keep each other up to date with
 `import "std/reactive"` ([chapter 28](28-reactive.md)).
 
 ## Math
@@ -173,6 +175,109 @@ cannot read `missing.txt`: not found
 | `Dir.delete(path)` | `Result<void, str>` | the folder must be empty |
 | `Path.join(a, b)` | `str` | `"saves" + "/" + "best.txt"` |
 | `Path.name(p)`, `Path.parent(p)`, `Path.extension(p)` | `str` | `"best.txt"`, `"saves"`, `"txt"` |
+
+## JSON: std/json
+
+`import "std/json"` reads and writes JSON. `Json.parse(text)` gives a `Result`, whose error
+says where the text is wrong. `get(key)`, `at(index)` and the `as_...` methods look inside
+and give `none` when something is missing or of another kind, so they chain with `?.`:
+
+```kalinga
+import "std/json"
+
+fn main() {
+    text = "{{\"user\": {{\"name\": \"Asha\", \"age\": 20}}, \"tags\": [\"a\", \"b\"]}}"
+    doc = Json.parse(text).unwrap()
+    if name = doc.get("user")?.get("name")?.as_text() {
+        println("hello {name}")
+    }
+    println(doc.get("user")?.get("email")?.as_text())
+    if tags = doc.get("tags")?.as_list() {
+        for tag in tags {
+            println(tag.as_text())
+        }
+    }
+
+    reply = Json.from_object({
+        "ok": Json.from_bool(true),
+        "scores": Json.from_list([Json.from_int(3), Json.from_float(4.5)]),
+    })
+    println(reply)
+
+    match Json.parse("[1, 2") {
+        Ok(_) => println("fine")
+        Err(e) => println(e)
+    }
+}
+```
+
+```text
+hello Asha
+none
+a
+b
+{"ok":true,"scores":[3,4.5]}
+line 1, column 6: expected `,` or `]`
+```
+
+| Call | Gives |
+|---|---|
+| `Json.parse(text)` | `Result<Json, str>` |
+| `json.get(key)` | an object's field, `Json?` |
+| `json.at(index)` | a list's item, `Json?` |
+| `as_text()`, `as_int()`, `as_float()`, `as_bool()` | the value as `str?`, `int?`, `float?`, `bool?` |
+| `as_list()`, `as_object()` | `[Json]?`, `{str: Json}?` |
+| `is_null()` | `bool` |
+| `Json.from_text(s)`, `from_int(n)`, `from_float(x)`, `from_bool(b)`, `from_list(items)`, `from_object(fields)`, `Json.null()` | a new `Json` |
+| `json.as_str()` (or printing it) | JSON text on one line |
+| `json.pretty()` | JSON text over several lines |
+
+- `as_int()` accepts `3` and `3.0`, and `as_float()` any number.
+- An object's fields are kept, and written, sorted by name.
+- `json.value` is an enum (`Null`, `Bool`, `Int`, `Float`, `Text`, `List`, `Object`), for
+  `match`.
+- A `Json` is a value, so `get` and `at` copy what they give. To go through a long list,
+  use `as_list()` once rather than `at(i)` each time.
+
+## HTTP: std/http
+
+`import "std/http"` sends HTTP requests, from native programs and from web pages alike.
+The calls are `async` ([chapter 21](21-async.md)):
+
+```kalinga
+import "std/http"
+import "std/json"
+
+async fn user_name(id: int) -> Result<str, str> {
+    r = (await Http.get("https://example.com/users/{id}"))?
+    if !r.ok() {
+        return Err("the server answered {r.status}")
+    }
+    doc = Json.parse(r.text)?
+    if name = doc.get("name")?.as_text() {
+        return Ok(name)
+    }
+    return Err("the answer has no name")
+}
+```
+
+| Call | Does |
+|---|---|
+| `Http.get(url)` | a `GET` request |
+| `Http.post(url, body)` | a `POST` request with text as its body |
+| `Http.send(method, url, body, headers)` | any request: `Http.send(Method.Put, url, "{{}}", {"Content-Type": "application/json"})` |
+
+- All three give `Result<Response, str>`. The error is a network failure; a response of any
+  status, 404 included, is `Ok`.
+- A `Response` has the fields `status`, `text` and `headers` (by lowercase name), and the
+  methods `ok()` (status 200 to 299) and `header(name)` (`str?`).
+- `Method` is `Get`, `Post`, `Put`, `Patch`, `Delete`, `Head` or `Options`. A `GET` or
+  `HEAD` request cannot have a body; for the others, `""` sends none.
+- Requests started together run together: `await Async.all([Http.get(a), Http.get(b)])`.
+- Code that is not `async` can wait for one with `Async.run(Http.get(url))`.
+- A native program uses the [ureq](https://crates.io/crates/ureq) crate (with HTTPS built
+  in), so its first build downloads and compiles that. On the web it is the browser's
+  `fetch`, with the browser's rules about other sites (CORS).
 
 ---
 

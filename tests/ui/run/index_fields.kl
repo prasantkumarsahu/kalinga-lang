@@ -1,0 +1,87 @@
+// Indexing, slicing and `len` of fields, whose index expressions may change the field.
+
+struct Grid {
+    var rows: [[int]]
+
+    fn at(r: int, c: int) -> int {
+        return self.rows[r][c]
+    }
+
+    fn count() -> int {
+        return len(self.rows) * len(self.rows[0])
+    }
+}
+
+class Tape {
+    var items: [str] = ["a", "b", "c", "d"]
+    var names: {str: [int]} = {"one": [1, 2], "two": [3]}
+    var word: str = "hello"
+    grid: Grid = Grid([[1, 2], [3, 4]])
+    var pos: int = 0
+
+    fn next() -> int {
+        self.pos += 1
+        return self.pos
+    }
+
+    fn step() -> int {
+        self.items.push("new")
+        return len(self.items) - 1
+    }
+
+    fn show() {
+        println(self.items[self.next()], self.items[self.step()], len(self.items))
+        println(self.items[self.next()..self.next()], self.word[self.pos], self.word[1..self.next()])
+        println(self.names["one"][1], len(self.names["two"]), len(self.word), len(self.names))
+        println(self.grid.rows[1][0], self.grid.at(0, 1), self.grid.count(), len(self.grid.rows[0]))
+    }
+
+    async fn later() -> str {
+        await Time.wait(0.0)
+        return self.items[0] + self.word[0..len(self.items) - 3]
+    }
+}
+
+class Base {
+    var xs: [int] = [1, 2, 3]
+}
+
+class Derived : Base {
+}
+
+class Holder<T> {
+    var xs: [T] = []
+
+    fn last() -> T {
+        return self.xs[len(self.xs) - 1]
+    }
+}
+
+class Owner {
+    tape: Tape = Tape()
+}
+
+fn make() -> Owner {
+    println("made")
+    return Owner()
+}
+
+async fn main() {
+    t = Tape()
+    t.show()
+    println(t.items[t.step()], t.items[0..2], len(t.items), t.word[4], t.names["two"][0])
+    println(make().tape.items[1], len(make().tape.word))
+    var o = Owner()
+    o.tape.items[0] = "z"
+    println(o.tape.items[0], o.tape.grid.rows[1])
+    b: Base = Derived()
+    println(b.xs[1], len(b.xs), b.xs[1..])
+    h = Holder<str>()
+    h.xs.push("p")
+    h.xs.push("q")
+    println(h.last(), h.xs[0], len(h.xs))
+    println(await t.later())
+    got = t.items[0]
+    t.items[0] = "changed"
+    println(got, t.items[0])
+}

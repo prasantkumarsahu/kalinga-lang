@@ -161,18 +161,35 @@ impl Gen<'_> {
     }
 
     fn index(&self, base: &TExpr, index: &TExpr, ty: &Type) -> String {
-        let b = self.recv(base);
-        match base.ty {
-            Type::Map(..) => format!("{{ let __k = {}; __map_get(&{}, &__k) }}", self.expr(index), b),
-            Type::Str => format!("__char_at(&{}, {})", b, self.expr(index)),
-            _ => format!("{{ let __i = __idx({}); {} }}", self.expr(index), clone_if(format!("{}[__i]", b), ty)),
-        }
+        let (setup, b) = self.read_place(base);
+        let at = self.expr(index);
+        let (at, read) = match base.ty {
+            Type::Map(..) => (format!("let __k = {};", at), format!("__map_get(&{}, &__k)", b)),
+            Type::Str => (format!("let __i = {};", at), format!("__char_at(&{}, __i)", b)),
+            _ => (format!("let __i = __idx({});", at), clone_if(format!("{}[__i]", b), ty)),
+        };
+        format!("{{ {} {}let __t = {}; __t }}", at, setup, read)
     }
 
     fn slice(&self, base: &TExpr, from: Option<&TExpr>, to: Option<&TExpr>) -> String {
         let bound = |b: Option<&TExpr>| b.map_or("None".into(), |x| format!("Some({})", self.expr(x)));
         let f = if base.ty == Type::Str { "__slice_str" } else { "__slice_vec" };
-        format!("{}(&{}, {}, {})", f, self.recv(base), bound(from), bound(to))
+        let (setup, b) = self.read_place(base);
+        format!(
+            "{{ let __from = {}; let __to = {}; {}let __t = {}(&{}, __from, __to); __t }}",
+            bound(from),
+            bound(to),
+            setup,
+            f,
+            b
+        )
+    }
+
+    /// `len(e)`.
+    fn len_of(&self, e: &TExpr) -> String {
+        let (setup, r) = self.read_place(e);
+        let n = if e.ty == Type::Str { "chars().count()" } else { "len()" };
+        format!("{{ {}let __t = {}.{} as i64; __t }}", setup, r, n)
     }
 
     fn exprs(&self, es: &[TExpr]) -> String {
@@ -241,6 +258,31 @@ impl Gen<'_> {
                 Some((format!("{}let __ri{} = __idx({}); ", pre, at, self.expr(index)), format!("{}[__ri{}]", b, at)))
             }
             _ => None,
+        }
+    }
+
+    /// An array, map or string that one part is read from at once, without running other
+    /// code in between: (setup statements, Rust expression). Fields are read where they
+    /// are, so `self.items[i]` does not copy all of `items`. The expression may hold a
+    /// borrow of an object, which must end (with a `let`) before anything else runs.
+    fn read_place(&self, e: &TExpr) -> (String, String) {
+        if let Some(place) = self.recv_place(e, &mut 0) {
+            return place;
+        }
+        match &e.kind {
+            TExprKind::SelfField { field, wrapped: false } => {
+                (String::new(), format!("{}.{}", self.me_path(), rid(field)))
+            }
+            TExprKind::Field { recv, field } => match &recv.ty {
+                Type::Class(c) | Type::Generic(c, _)
+                    if !self.m.has_subclasses(c) && !self.m.is_wrapped_field(c, field) =>
+                {
+                    let (setup, r) = self.receiver(recv);
+                    (setup, format!("{}.borrow().{}", r, rid(field)))
+                }
+                _ => (String::new(), format!("({})", self.expr(e))),
+            },
+            _ => (String::new(), format!("({})", self.expr(e))),
         }
     }
 
@@ -430,10 +472,7 @@ impl Gen<'_> {
                     _ => format!("__print([{}].join(\" \"))", parts.join(", ")),
                 }
             }
-            Len => match args[0].ty {
-                Type::Str => format!("({}.chars().count() as i64)", self.recv(&args[0])),
-                _ => format!("({}.len() as i64)", self.recv(&args[0])),
-            },
+            Len => self.len_of(&args[0]),
             ToStr => format!("__KlShow::__show(&{})", a(0)),
             ToInt => match args[0].ty {
                 Type::Int => a(0),

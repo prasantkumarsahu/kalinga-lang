@@ -1,0 +1,501 @@
+// JSON: reading it, building it and writing it. Use with `import "std/json"`.
+//
+// A `Json` is one JSON value. `Json.parse` reads text; `get`, `at` and the `as_...`
+// methods look inside and give `none` when something is not there, so they chain:
+// `doc.get("user")?.get("name")?.as_text()`.
+
+/// What a `Json` holds, to take apart with `match`.
+enum JsonValue {
+    Null
+    Bool(value: bool)
+    /// A number without a fraction or exponent.
+    Int(value: int)
+    /// Any other number (or one too big for an `int`).
+    Float(value: float)
+    Text(value: str)
+    List(items: [Json])
+    /// The fields, sorted by name.
+    Object(fields: {str: Json})
+}
+
+/// A JSON value.
+struct Json : Show, Eq {
+    value: JsonValue
+
+    /// Reads JSON text. The error says where the text is wrong:
+    /// "line 2, column 9: expected `,` or `]`".
+    static fn parse(text: str) -> Result<Json, str> {
+        return JsonReader(text).document()
+    }
+
+    static fn null() -> Json {
+        return Json(JsonValue.Null)
+    }
+
+    static fn from_bool(value: bool) -> Json {
+        return Json(JsonValue.Bool(value))
+    }
+
+    static fn from_int(value: int) -> Json {
+        return Json(JsonValue.Int(value))
+    }
+
+    static fn from_float(value: float) -> Json {
+        return Json(JsonValue.Float(value))
+    }
+
+    static fn from_text(value: str) -> Json {
+        return Json(JsonValue.Text(value))
+    }
+
+    static fn from_list(items: [Json]) -> Json {
+        return Json(JsonValue.List(items))
+    }
+
+    static fn from_object(fields: {str: Json}) -> Json {
+        return Json(JsonValue.Object(fields))
+    }
+
+    /// An object's field, or `none` when there is no such field (or this is not an object).
+    fn get(key: str) -> Json? {
+        return match self.value {
+            Object(fields) => fields.get(key)
+            _ => none
+        }
+    }
+
+    /// A list's item, or `none` when there is no such item (or this is not a list).
+    fn at(index: int) -> Json? {
+        match self.value {
+            List(items) => {
+                if index >= 0 && index < len(items) {
+                    return items[index]
+                }
+                return none
+            }
+            _ => return none
+        }
+    }
+
+    fn is_null() -> bool {
+        return match self.value {
+            Null => true
+            _ => false
+        }
+    }
+
+    fn as_bool() -> bool? {
+        return match self.value {
+            Bool(b) => b
+            _ => none
+        }
+    }
+
+    /// A number without a fraction (`3` or `3.0`), or `none`.
+    fn as_int() -> int? {
+        match self.value {
+            Int(n) => return n
+            Float(x) => {
+                if x == Math.floor(x) && Math.abs(x) <= 9007199254740991.0 {
+                    return int(x)
+                }
+                return none
+            }
+            _ => return none
+        }
+    }
+
+    /// Any number, or `none`.
+    fn as_float() -> float? {
+        return match self.value {
+            Int(n) => float(n)
+            Float(x) => x
+            _ => none
+        }
+    }
+
+    fn as_text() -> str? {
+        return match self.value {
+            Text(s) => s
+            _ => none
+        }
+    }
+
+    fn as_list() -> [Json]? {
+        return match self.value {
+            List(items) => items
+            _ => none
+        }
+    }
+
+    fn as_object() -> {str: Json}? {
+        return match self.value {
+            Object(fields) => fields
+            _ => none
+        }
+    }
+
+    /// As JSON text on one line: `{"name":"Asha","age":20}`.
+    override fn as_str() -> str {
+        w = JsonWriter("")
+        w.write(self, 0)
+        return w.out.join("")
+    }
+
+    /// As JSON text over several lines, each level indented by two spaces.
+    fn pretty() -> str {
+        w = JsonWriter("  ")
+        w.write(self, 0)
+        return w.out.join("")
+    }
+}
+
+/// Reads JSON text, one character at a time (`Json.parse`).
+class JsonReader {
+    chars: [str]
+    var pos: int = 0
+    /// How many lists and objects the current value is inside.
+    var depth: int = 0
+
+    init(text: str) {
+        self.chars = text.chars()
+    }
+
+    fn document() -> Result<Json, str> {
+        value = self.value()?
+        self.blank()
+        if self.pos < len(self.chars) {
+            return Err(self.wrong("expected the end of the text"))
+        }
+        return Ok(value)
+    }
+
+    /// The character here, or `""` at the end.
+    fn peek() -> str {
+        return if self.pos < len(self.chars) { self.chars[self.pos] } else { "" }
+    }
+
+    /// Moves past `c` if it is here.
+    fn skip(c: str) -> bool {
+        if self.peek() == c {
+            self.pos += 1
+            return true
+        }
+        return false
+    }
+
+    fn blank() {
+        while self.pos < len(self.chars) {
+            c = self.chars[self.pos]
+            if c != " " && c != "\n" && c != "\t" && c != "\r" {
+                return
+            }
+            self.pos += 1
+        }
+    }
+
+    /// `message` with the line and column of this place.
+    fn wrong(message: str) -> str {
+        var line = 1
+        var col = 1
+        for i in 0..self.pos {
+            if self.chars[i] == "\n" {
+                line += 1
+                col = 1
+            } else {
+                col += 1
+            }
+        }
+        return "line {line}, column {col}: {message}"
+    }
+
+    fn value() -> Result<Json, str> {
+        self.blank()
+        match self.peek() {
+            "" => return Err(self.wrong("the text ends too early"))
+            "\"" => return Ok(Json.from_text(self.text()?))
+            "[" => return self.list()
+            "{{" => return self.object()
+            "t" => return self.word("true", Json.from_bool(true))
+            "f" => return self.word("false", Json.from_bool(false))
+            "n" => return self.word("null", Json.null())
+            _ => return self.number()
+        }
+    }
+
+    fn word(word: str, value: Json) -> Result<Json, str> {
+        start = self.pos
+        for c in word.chars() {
+            if !self.skip(c) {
+                self.pos = start
+                return Err(self.wrong("expected a value"))
+            }
+        }
+        return Ok(value)
+    }
+
+    /// Moves past digits; says whether there were any.
+    fn digits() -> bool {
+        start = self.pos
+        while "0123456789".contains(self.peek()) && self.peek() != "" {
+            self.pos += 1
+        }
+        return self.pos > start
+    }
+
+    fn number() -> Result<Json, str> {
+        start = self.pos
+        var whole = true
+        self.skip("-")
+        if !self.skip("0") && !self.digits() {
+            self.pos = start
+            return Err(self.wrong("expected a value"))
+        }
+        if self.skip(".") {
+            whole = false
+            if !self.digits() {
+                return Err(self.wrong("expected a digit"))
+            }
+        }
+        if self.skip("e") || self.skip("E") {
+            whole = false
+            if !self.skip("+") {
+                self.skip("-")
+            }
+            if !self.digits() {
+                return Err(self.wrong("expected a digit"))
+            }
+        }
+        text = self.chars[start..self.pos].join("")
+        if whole {
+            if n = text.parse_int() {
+                return Ok(Json.from_int(n))
+            }
+        }
+        return Ok(Json.from_float(float(text)))
+    }
+
+    /// The four digits of a `\u` escape.
+    fn hex() -> Result<int, str> {
+        var code = 0
+        for _ in 0..4 {
+            c = self.peek().lower()
+            digit = if c == "" { none } else { "0123456789abcdef".find(c) }
+            if d = digit {
+                code = code * 16 + d
+                self.pos += 1
+            } else {
+                return Err(self.wrong("expected four hexadecimal digits"))
+            }
+        }
+        return Ok(code)
+    }
+
+    /// The character of a `\u` escape (two of them, for a character past U+FFFF).
+    fn unicode() -> Result<str, str> {
+        code = self.hex()?
+        if code < 55296 || code > 57343 {
+            return Ok(chr(code))
+        }
+        after = self.pos
+        if code < 56320 && self.skip("\\") && self.skip("u") {
+            low = self.hex()?
+            if low >= 56320 && low <= 57343 {
+                return Ok(chr(65536 + (code - 55296) * 1024 + low - 56320))
+            }
+        }
+        // Half of a pair is not a character.
+        self.pos = after
+        return Ok(chr(65533))
+    }
+
+    fn text() -> Result<str, str> {
+        self.pos += 1
+        var parts: [str] = []
+        while true {
+            c = self.peek()
+            if c == "" {
+                return Err(self.wrong("this string never ends"))
+            }
+            if c == "\"" {
+                self.pos += 1
+                return Ok(parts.join(""))
+            }
+            if c.code_at(0) < 32 {
+                return Err(self.wrong("a line break or control character must be written as an escape"))
+            }
+            self.pos += 1
+            if c != "\\" {
+                parts.push(c)
+            } else {
+                e = self.peek()
+                self.pos += 1
+                match e {
+                    "\"" => parts.push("\"")
+                    "\\" => parts.push("\\")
+                    "/" => parts.push("/")
+                    "n" => parts.push("\n")
+                    "t" => parts.push("\t")
+                    "r" => parts.push("\r")
+                    "b" => parts.push(chr(8))
+                    "f" => parts.push(chr(12))
+                    "u" => parts.push(self.unicode()?)
+                    _ => {
+                        self.pos -= 2
+                        return Err(self.wrong("unknown escape in a string"))
+                    }
+                }
+            }
+        }
+        return Err("unreachable")
+    }
+
+    /// Enters a list or object; very deep nesting would run out of stack.
+    fn enter() -> Result<void, str> {
+        if self.depth >= 200 {
+            return Err(self.wrong("nested too deeply"))
+        }
+        self.pos += 1
+        self.depth += 1
+        self.blank()
+        return Ok()
+    }
+
+    fn list() -> Result<Json, str> {
+        self.enter()?
+        var items: [Json] = []
+        if !self.skip("]") {
+            while true {
+                items.push(self.value()?)
+                self.blank()
+                if self.skip("]") {
+                    break
+                }
+                if !self.skip(",") {
+                    return Err(self.wrong("expected `,` or `]`"))
+                }
+            }
+        }
+        self.depth -= 1
+        return Ok(Json.from_list(items))
+    }
+
+    fn object() -> Result<Json, str> {
+        self.enter()?
+        var fields: {str: Json} = {}
+        if !self.skip("}}") {
+            while true {
+                self.blank()
+                if self.peek() != "\"" {
+                    return Err(self.wrong("expected a field name in quotes"))
+                }
+                name = self.text()?
+                self.blank()
+                if !self.skip(":") {
+                    return Err(self.wrong("expected `:`"))
+                }
+                fields[name] = self.value()?
+                self.blank()
+                if self.skip("}}") {
+                    break
+                }
+                if !self.skip(",") {
+                    return Err(self.wrong("expected `,` or `}}`"))
+                }
+            }
+        }
+        self.depth -= 1
+        return Ok(Json.from_object(fields))
+    }
+}
+
+/// Writes JSON text (`as_str` and `pretty`).
+class JsonWriter {
+    /// What each level is indented by; `""` writes one line.
+    indent: str
+    var out: [str] = []
+
+    init(indent: str) {
+        self.indent = indent
+    }
+
+    fn write(json: Json, depth: int) {
+        match json.value {
+            Null => self.out.push("null")
+            Bool(b) => self.out.push(str(b))
+            Int(n) => self.out.push(str(n))
+            // JSON has no infinity or NaN.
+            Float(x) => self.out.push(if x - x == 0.0 { str(x) } else { "null" })
+            Text(s) => self.text(s)
+            List(items) => {
+                var first = true
+                self.out.push("[")
+                for item in items {
+                    self.next(first, depth + 1)
+                    first = false
+                    self.write(item, depth + 1)
+                }
+                self.close("]", first, depth)
+            }
+            Object(fields) => {
+                var first = true
+                self.out.push("{{")
+                for name, value in fields {
+                    self.next(first, depth + 1)
+                    first = false
+                    self.text(name)
+                    self.out.push(if self.indent == "" { ":" } else { ": " })
+                    self.write(value, depth + 1)
+                }
+                self.close("}}", first, depth)
+            }
+        }
+    }
+
+    /// Before an item: a comma after the one before, and a new line when indenting.
+    fn next(first: bool, depth: int) {
+        if !first {
+            self.out.push(",")
+        }
+        self.line(depth)
+    }
+
+    fn close(end: str, empty: bool, depth: int) {
+        if !empty {
+            self.line(depth)
+        }
+        self.out.push(end)
+    }
+
+    fn line(depth: int) {
+        if self.indent != "" {
+            self.out.push("\n")
+            for _ in 0..depth {
+                self.out.push(self.indent)
+            }
+        }
+    }
+
+    /// `s` in quotes, with escapes.
+    fn text(s: str) {
+        self.out.push("\"")
+        for c in s.chars() {
+            match c {
+                "\"" => self.out.push("\\\"")
+                "\\" => self.out.push("\\\\")
+                "\n" => self.out.push("\\n")
+                "\t" => self.out.push("\\t")
+                "\r" => self.out.push("\\r")
+                _ => {
+                    code = c.code_at(0)
+                    if code < 32 {
+                        self.out.push("\\u00{code / 16}{"0123456789abcdef"[code % 16]}")
+                    } else {
+                        self.out.push(c)
+                    }
+                }
+            }
+        }
+        self.out.push("\"")
+    }
+}

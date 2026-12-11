@@ -1,0 +1,93 @@
+// HTTP requests, in native programs and in the browser. Use with `import "std/http"`.
+//
+// In a browser these are `fetch`. A native program uses the `ureq` crate, so its first
+// build downloads and compiles that (as `std/game` does with its own).
+
+use crate "ureq" = "3"
+use rust "http_glue.rs"
+
+/// An HTTP method, for `Http.send`.
+enum Method {
+    Get
+    Post
+    Put
+    Patch
+    Delete
+    Head
+    Options
+}
+
+/// The answer to an HTTP request.
+struct Response {
+    /// `200`, `404`, ...
+    status: int
+    /// The body as text.
+    text: str
+    /// The headers, by lowercase name.
+    headers: {str: str}
+
+    /// Whether the status is a success (200 to 299).
+    fn ok() -> bool {
+        return self.status >= 200 && self.status < 300
+    }
+
+    /// A header's value, or `none`; capitals in `name` do not matter.
+    fn header(name: str) -> str? {
+        return self.headers.get(name.lower())
+    }
+}
+
+/// HTTP requests. The error of the `Result` is a network failure; a response with any
+/// status, including 404, is `Ok`.
+class Http {
+    /// `GET url`.
+    static async fn get(url: str) -> Result<Response, str> {
+        return await Http.send(Method.Get, url, "", {})
+    }
+
+    /// `POST url` with `body`.
+    static async fn post(url: str, body: str) -> Result<Response, str> {
+        return await Http.send(Method.Post, url, body, {})
+    }
+
+    /// Any request: `Http.send(Method.Put, url, body, {"Content-Type": "application/json"})`;
+    /// `body` is left out when it is empty.
+    static async fn send(method: Method, url: str, body: str, headers: {str: str}) -> Result<Response, str> {
+        name = http_method_name(method)
+        if body != "" && (name == "GET" || name == "HEAD") {
+            return Err("a {name} request cannot have a body")
+        }
+        answer = await http_fetch(name, url, body, headers)
+        (status, text, got) = answer?
+        return Ok(Response(status, text, got))
+    }
+}
+
+fn http_method_name(method: Method) -> str {
+    return match method {
+        Method.Get => "GET"
+        Method.Post => "POST"
+        Method.Put => "PUT"
+        Method.Patch => "PATCH"
+        Method.Delete => "DELETE"
+        Method.Head => "HEAD"
+        Method.Options => "OPTIONS"
+    }
+}
+
+// In a native build this is the Rust function of the same name in `http_glue.rs`.
+extern fn http_fetch(method: str, url: str, body: str, headers: {str: str}) -> Async<Result<(int, str, {str: str}), str>> = js {
+    const h = {};
+    for (const k of headers.keys()) h[k] = headers.m.get(k);
+    const init = { method, headers: h };
+    if (body !== "") init.body = body;
+    return $kl.lazy(async () => {
+        try {
+            const r = await fetch(url, init);
+            return $kl.ok([r.status, await r.text(), $kl.map([...r.headers])]);
+        } catch (e) {
+            const cause = e && e.cause && e.cause.message ? ` (${e.cause.message})` : "";
+            return $kl.err("network error: " + (e && e.message ? e.message : String(e)) + cause);
+        }
+    });
+}

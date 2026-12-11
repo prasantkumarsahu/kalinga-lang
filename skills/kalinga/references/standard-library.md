@@ -6,6 +6,8 @@
 - [Threads: Thread, Channel, Shared](#threads-thread-channel-shared)
 - [Async](#async)
 - [Files: std/fs](#files-stdfs)
+- [JSON: std/json](#json-stdjson)
+- [HTTP: std/http](#http-stdhttp)
 - [2D math: std/math2d](#2d-math-stdmath2d)
 - [Reactive values: std/reactive](#reactive-values-stdreactive)
 - [Web pages: std/web](#web-pages-stdweb)
@@ -131,7 +133,7 @@ one [a, b]
   not inside a lambda). `async fn main()` is allowed.
 - `Async.all(jobs)` waits for all (results in order), `Async.spawn(job)` starts one in the
   background (`await` it later), `Async.run(job)` runs one from non-async code.
-- `async` methods must be `static`; instance `async fn` methods are not supported.
+- Methods can be `async` too, in classes, structs and interfaces.
 
 ## Files: std/fs
 
@@ -162,6 +164,49 @@ fn main() {
         Ok(n) => println("saved", n, "lines"),
         Err(e) => println("error:", e),
     }
+}
+```
+
+## JSON: std/json
+
+`import "std/json"`. Native and web.
+
+- `Json.parse(text)` is `Result<Json, str>`; the error gives the line and column.
+- `get(key)` / `at(index)` give `Json?`; `as_text()`, `as_int()`, `as_float()`,
+  `as_bool()`, `as_list()` (`[Json]?`), `as_object()` (`{str: Json}?`) give `none` for
+  another kind; `is_null()`. Chain them with `?.`.
+- Build with `Json.from_text/from_int/from_float/from_bool/from_list/from_object` and
+  `Json.null()`. `as_str()` (or printing) writes one line, `pretty()` several.
+- Text with JSON in it doubles its braces: `"{{\"a\": 1}}"`.
+
+```kalinga
+import "std/json"
+
+fn main() {
+    doc = Json.parse("{{\"user\": {{\"name\": \"Asha\"}}, \"n\": [1, 2]}}").unwrap()
+    println(doc.get("user")?.get("name")?.as_text(), doc.get("n")?.at(5)?.as_int())
+    println(Json.from_object({"ok": Json.from_bool(true)}))
+}
+```
+
+```text
+Asha none
+{"ok":true}
+```
+
+## HTTP: std/http
+
+`import "std/http"`. Native and web (`std/web` includes it). `Http.get(url)`,
+`Http.post(url, body)` and `Http.send(Method.Put, url, body, headers)` are `async` and give
+`Result<Response, str>`; `Err` is a network failure only. `Response` has `status`, `text`,
+`headers` (`{str: str}`, lowercase names), `ok()` and `header(name)` (`str?`).
+
+```kalinga
+import "std/http"
+
+async fn load(url: str) -> Result<str, str> {
+    r = (await Http.get(url))?
+    return if r.ok() { Ok(r.text) } else { Err("status {r.status}") }
 }
 ```
 
