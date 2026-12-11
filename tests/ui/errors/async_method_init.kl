@@ -1,0 +1,25 @@
+interface Job<T> {
+    async fn run(x: T) -> int {
+        return 1
+    }
+}
+
+class A : Job<str> {
+    async fn load() -> int {
+        return 1
+    }
+}
+
+class B : A {
+    init() {
+        Async.spawn(self.load())
+    }
+}
+
+class C : Job<int> {
+    init() {
+        Async.spawn(self.run(2))
+    }
+}
+
+fn main() {}

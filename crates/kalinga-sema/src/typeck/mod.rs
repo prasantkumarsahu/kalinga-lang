@@ -80,6 +80,14 @@ pub fn analyze(prog: &Program, m: &Model) -> (std::result::Result<TypedProgram, 
     (if errors.is_empty() { Ok(out) } else { Err(errors) }, index)
 }
 
+/// What the body of an `async fn` returns, from what calling it gives.
+fn job_result(ret: Type) -> Type {
+    match ret {
+        Type::Async(t) => *t,
+        other => other,
+    }
+}
+
 /// What checking a body needs from its declaration.
 struct BodyDecl<'a> {
     params: &'a [Param],
@@ -263,7 +271,12 @@ impl Checker<'_> {
             let sig = if meth.is_static { info.statics[&meth.name].clone() } else { info.methods[&meth.name].clone() };
             // A method's own type parameters are in scope in its body, as written.
             let generics = info.generic_methods.get(&meth.name);
-            let sig = generics.map_or(sig, MethodGenerics::body_sig);
+            let mut sig = generics.map_or(sig, MethodGenerics::body_sig);
+            if meth.is_async && !meth.is_static {
+                sig.ret = job_result(sig.ret);
+                // The job holds on to the object.
+                self.self_values.borrow_mut().insert(cname.to_string());
+            }
             let mut cx = Ctx::new(Some(cname.to_string()), sig.ret.clone(), false);
             cx.tparams = info.tparams.iter().chain(&meth.tparams).cloned().collect();
             let mut bounds = info.bounds.clone();
@@ -370,14 +383,18 @@ impl Checker<'_> {
             let Some(stmts) = &meth.body else { continue };
             let Some((_, sig)) = info.methods.iter().find(|(n, _)| n == &meth.name) else { continue };
             let generics = info.generic_methods.get(&meth.name);
-            let sig = &generics.map_or(sig.clone(), MethodGenerics::body_sig);
+            let mut sig = generics.map_or(sig.clone(), MethodGenerics::body_sig);
+            if meth.is_async {
+                sig.ret = job_result(sig.ret);
+            }
             *self.bounds.borrow_mut() = generics.map(|g| g.bounds.clone()).unwrap_or_default();
             let mut cx = Ctx::new(None, sig.ret.clone(), false);
             cx.tparams = info.tparams.iter().chain(&meth.tparams).cloned().collect();
             cx.iface = Some(decl.name.clone());
-            let body =
-                BodyDecl { params: &meth.params, stmts, pos: meth.pos, name: meth.name.clone(), is_async: false };
-            match self.body(&mut cx, sig.clone(), body) {
+            cx.is_async = meth.is_async;
+            let is_async = meth.is_async;
+            let body = BodyDecl { params: &meth.params, stmts, pos: meth.pos, name: meth.name.clone(), is_async };
+            match self.body(&mut cx, sig, body) {
                 Ok(b) => {
                     out.iface_methods.insert((decl.name.clone(), meth.name.clone()), b);
                 }
@@ -397,11 +414,15 @@ impl Checker<'_> {
         };
         for meth in &info.decl.methods {
             let m = &info.methods[&meth.name];
-            let mut cx = struct_cx(m.sig.ret.clone());
+            let mut sig = m.sig.clone();
+            if meth.is_async && !meth.is_static {
+                sig.ret = job_result(sig.ret);
+            }
+            let mut cx = struct_cx(sig.ret.clone());
             cx.self_mut = m.is_mut;
             cx.is_static = m.is_static;
-            cx.is_async = m.is_async;
-            match self.body(&mut cx, m.sig.clone(), BodyDecl::of_fn(meth)) {
+            cx.is_async = meth.is_async;
+            match self.body(&mut cx, sig, BodyDecl::of_fn(meth)) {
                 Ok(b) => {
                     out.struct_methods.insert((name.to_string(), meth.name.clone()), b);
                 }

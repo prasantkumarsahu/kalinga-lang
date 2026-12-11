@@ -50,6 +50,17 @@ pub fn params_and_ret(sig: &Signature) -> String {
     format!("({}){}", ps.join(", "), ret_suffix(&sig.ret))
 }
 
+/// `fn name(params) -> T` of a method, with `async` for one that gives an `Async<T>`.
+pub fn method(name: &str, sig: &Signature) -> String {
+    match &sig.ret {
+        Type::Async(t) => {
+            let sig = Signature { params: sig.params.clone(), ret: (**t).clone() };
+            format!("async fn {}{}", name, params_and_ret(&sig))
+        }
+        _ => format!("fn {}{}", name, params_and_ret(sig)),
+    }
+}
+
 fn ret_suffix(t: &Type) -> String {
     if *t == Type::Void { String::new() } else { format!(" -> {}", t) }
 }
@@ -118,7 +129,7 @@ fn member(m: &Model, owner: &str, name: &str) -> Option<String> {
         return e.variant(name).map(|fs| format!("{}.{}", owner, variant(name, fs)));
     }
     if let Some(i) = m.interfaces.get(owner) {
-        return i.methods.iter().find(|(n, _)| n == name).map(|(_, sig)| format!("fn {}{}", name, params_and_ret(sig)));
+        return i.methods.iter().find(|(n, _)| n == name).map(|(_, sig)| method(name, sig));
     }
     if let Some(s) = m.static_value(owner, name) {
         let kw = if s.mutable { "static var" } else { "static" };
@@ -130,7 +141,7 @@ fn member(m: &Model, owner: &str, name: &str) -> Option<String> {
             return Some(format!("{}{}: {}", a, name, t));
         }
         if let Some(sig) = c.methods.get(name) {
-            return Some(format!("fn {}{}", name, params_and_ret(sig)));
+            return Some(method(name, sig));
         }
         let kw = if c.async_statics.contains(name) { "static async fn" } else { "static fn" };
         return c.statics.get(name).map(|sig| format!("{} {}{}", kw, name, params_and_ret(sig)));
@@ -141,12 +152,14 @@ fn member(m: &Model, owner: &str, name: &str) -> Option<String> {
         return Some(format!("{}{}: {}", a, name, t));
     }
     let meth = s.methods.get(name)?;
-    let kw = match (meth.is_static, meth.is_mut) {
-        (true, _) => "static fn",
-        (false, true) => "mut fn",
-        (false, false) => "fn",
-    };
-    Some(format!("{} {}{}", kw, name, params_and_ret(&meth.sig)))
+    Some(match (meth.is_static, meth.is_mut) {
+        (true, _) => {
+            let kw = if meth.is_async { "static async fn" } else { "static fn" };
+            format!("{} {}{}", kw, name, params_and_ret(&meth.sig))
+        }
+        (false, true) => format!("mut {}", method(name, &meth.sig)),
+        (false, false) => method(name, &meth.sig),
+    })
 }
 
 /// The modifiers written before a field: `private`, `private(set)`, `var`.

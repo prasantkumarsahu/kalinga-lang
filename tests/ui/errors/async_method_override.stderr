@@ -1,0 +1,3 @@
+tests/ui/errors/async_method_override.kl:8:14: error: override of `load` must match `A.load() -> Async<int>`
+8 |     override fn load() -> int {
+  |              ^^

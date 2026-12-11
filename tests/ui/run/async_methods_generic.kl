@@ -1,0 +1,64 @@
+// `async` methods with generic classes and type parameters.
+interface Src<T> {
+    async fn map<R: Show>(f: fn(T) -> R) -> [R] {
+        x = await self.one()
+        return [f(x)]
+    }
+
+    async fn one() -> T
+}
+
+class Base {
+    var hits: int = 0
+}
+
+class S<T> : Base, Src<T> {
+    var v: T
+    var many: {str: [T]}
+
+    init(v: T) {
+        self.v = v
+    }
+
+    override async fn one() -> T {
+        self.hits += 1
+        if self.many.has("k") {
+            self.many["k"].push(self.v)
+        } else {
+            self.many["k"] = [self.v]
+        }
+        match self.many["k"].len() {
+            _ => println(self.many["k"].len())
+        }
+        return self.many["k"][0]
+    }
+
+    async fn void() {
+        if self.hits > 100 {
+            return
+        }
+        x = if self.hits > 0 { await self.one() } else { self.v }
+        self.v = x
+    }
+}
+
+class Sub : S<int> {
+    init() {
+        super(4)
+    }
+
+    override async fn one() -> int {
+        return (await super.one()) + 1
+    }
+}
+
+fn main() {
+    s: Src<int> = Sub()
+    xs: [str] = Async.run(s.map(fn(x) => "n{x}"))
+    println(xs, Async.run(S("q").map(fn(x) => x.len())))
+    z = S(2.5)
+    Async.run(z.void())
+    Async.run(z.one())
+    Async.run(z.void())
+    println(z.hits)
+}

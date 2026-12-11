@@ -6,7 +6,7 @@ use kalinga_sema::Type;
 use kalinga_sema::tast::*;
 use kalinga_syntax::ast::AssignOp;
 
-use crate::{Gen, indent, rid};
+use crate::{Gen, Me, indent, rid};
 
 impl Gen<'_> {
     /// Statements at `depth`, one per line.
@@ -163,6 +163,9 @@ impl Gen<'_> {
         match p {
             TPlace::Local { name, .. } => (String::new(), rid(name)),
             TPlace::SharedLocal { name, .. } => (String::new(), format!("(*{}.borrow_mut())", rid(name))),
+            TPlace::SelfField { field, .. } if self.me.get() == Me::Object => {
+                (String::new(), format!("__me.borrow_mut().{}", rid(field)))
+            }
             TPlace::SelfField { field, .. } => (String::new(), format!("self.{}", rid(field))),
             TPlace::Static { owner, name, .. } => (String::new(), format!("(*{}::__s_{}().borrow_mut())", owner, name)),
             TPlace::StructField { base, field, .. } => {

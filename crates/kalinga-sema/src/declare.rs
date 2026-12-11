@@ -301,6 +301,7 @@ impl Model {
                     bounds: &s.bounds,
                     params: &s.params,
                     ret: &s.ret,
+                    is_async: s.is_async,
                     pos: s.pos,
                 };
                 let (sig, generics) = method_signature(&head, &self.names, &i.tparams)?;
@@ -766,6 +767,8 @@ struct MethodHead<'a> {
     bounds: &'a [BoundDecl],
     params: &'a [Param],
     ret: &'a TypeExpr,
+    /// An `async fn` called on an object: its result is an `Async<T>`.
+    is_async: bool,
     pos: Span,
 }
 
@@ -776,7 +779,10 @@ fn method_signature(
     outer: &[String],
 ) -> Result<(Signature, Option<MethodGenerics>)> {
     let tps: Vec<String> = outer.iter().chain(m.tparams).cloned().collect();
-    let sig = signature(m.params, m.ret, &|t| resolve_type(t, names, &tps))?;
+    let mut sig = signature(m.params, m.ret, &|t| resolve_type(t, names, &tps))?;
+    if m.is_async {
+        sig.ret = Type::Async(Box::new(sig.ret));
+    }
     if m.tparams.is_empty() {
         return Ok((sig, None));
     }
@@ -824,7 +830,7 @@ fn method_signature(
 /// ones with `tp` erased?
 fn erasable(t: &Type, tp: &str) -> bool {
     match t {
-        Type::Array(i) | Type::Optional(i) => erasable(i, tp),
+        Type::Array(i) | Type::Optional(i) | Type::Async(i) => erasable(i, tp),
         Type::Map(k, v) | Type::Result(k, v) => erasable(k, tp) && erasable(v, tp),
         Type::Tuple(parts) => parts.iter().all(|p| erasable(p, tp)),
         Type::Func(ps, r) => ps.iter().all(|p| erasable(p, tp)) && erasable(r, tp),
@@ -1044,16 +1050,19 @@ fn struct_methods(
         if !meth.tparams.is_empty() {
             return err("struct methods cannot be generic (yet)", meth.pos);
         }
-        if meth.is_async && !meth.is_static {
-            return err("only `static async fn` is supported in structs (yet)", meth.pos);
+        if meth.is_async && meth.is_mut {
+            return err("a `mut fn` cannot be `async`: the job works on a copy of the struct", meth.pos);
         }
-        let sig = signature(&meth.params, &meth.ret, resolve)?;
+        let mut sig = signature(&meth.params, &meth.ret, resolve)?;
+        if meth.is_async && !meth.is_static {
+            sig.ret = Type::Async(Box::new(sig.ret));
+        }
         methods.insert(
             meth.name.clone(),
             StructMethod {
                 sig,
                 is_mut: meth.is_mut,
-                is_async: meth.is_async,
+                is_async: meth.is_async && meth.is_static,
                 is_static: meth.is_static,
                 is_private: meth.is_private,
             },
@@ -1112,6 +1121,7 @@ fn class_info(c: &ClassDecl, names: &TypeNames) -> Result<ClassInfo> {
             bounds: &meth.bounds,
             params: &meth.params,
             ret: &meth.ret,
+            is_async: meth.is_async && !meth.is_static,
             pos: meth.pos,
         };
         let (sig, generics) = method_signature(&head, names, &c.tparams)?;
@@ -1144,7 +1154,7 @@ fn class_info(c: &ClassDecl, names: &TypeNames) -> Result<ClassInfo> {
         fixed_fields: c.fields.iter().filter(|f| !f.is_var).map(|f| f.name.clone()).collect(),
         private_methods: names_where(|m| m.is_private),
         abstract_methods: names_where(|m| m.is_abstract),
-        async_statics: names_where(|m| m.is_async),
+        async_statics: names_where(|m| m.is_async && m.is_static),
         init,
         children: vec![],
         capabilities,
@@ -1249,12 +1259,6 @@ fn check_method_modifiers(c: &ClassDecl, meth: &FnDecl) -> Result<()> {
     }
     if meth.is_static && meth.is_override {
         return err("a `static fn` cannot override", meth.pos);
-    }
-    if meth.is_async && !meth.is_static {
-        return err(
-            "only `static async fn` is supported in classes (yet); use an `async fn` that takes the object",
-            meth.pos,
-        );
     }
     Ok(())
 }

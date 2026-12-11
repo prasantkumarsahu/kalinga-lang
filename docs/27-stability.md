@@ -51,8 +51,7 @@ The rules so far:
 ## Not in 0.8
 
 These are known gaps, so code does not depend on them working in a particular way yet:
-`async` instance methods, objects shared across threads (only values cross threads), and
-exceptions (use `Result`).
+objects shared across threads (only values cross threads), and exceptions (use `Result`).
 
 ## Versions
 

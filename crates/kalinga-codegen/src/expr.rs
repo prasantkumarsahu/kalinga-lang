@@ -3,7 +3,7 @@
 use kalinga_sema::Type;
 use kalinga_sema::tast::*;
 
-use crate::{Gen, clone_if, fn_id, rid};
+use crate::{Gen, Me, clone_if, fn_id, rid};
 
 impl Gen<'_> {
     pub(crate) fn expr(&self, e: &TExpr) -> String {
@@ -16,7 +16,8 @@ impl Gen<'_> {
             TExprKind::Local(name) => clone_if(rid(name), &e.ty),
             TExprKind::SharedLocal(name) => format!("__kl_get(&{})", rid(name)),
             TExprKind::FnRef(name) => format!("(Rc::new({}) as {})", fn_id(name), self.rty(&e.ty)),
-            TExprKind::StructSelf => "self.clone()".into(),
+            TExprKind::StructSelf => format!("{}.clone()", self.me_path()),
+            TExprKind::ObjectSelf if self.me.get() == Me::Object => format!("(__me.clone() as {})", self.rty(&e.ty)),
             TExprKind::ObjectSelf => format!("(self.__self.upgrade().unwrap() as {})", self.rty(&e.ty)),
             TExprKind::Convert(inner) => self.convert(self.expr(inner), &inner.ty, &e.ty),
             TExprKind::Array(items) => format!("vec![{}]", self.exprs(items)),
@@ -76,10 +77,7 @@ impl Gen<'_> {
                 }
             }
             TExprKind::Field { recv, field } => self.field(recv, field, &e.ty),
-            TExprKind::SelfField { field, wrapped: true } => {
-                format!("__unset(self.{}.clone(), {:?})", rid(field), field)
-            }
-            TExprKind::SelfField { field, .. } => clone_if(format!("self.{}", rid(field)), &e.ty),
+            TExprKind::SelfField { field, wrapped } => self.self_field(field, *wrapped, &e.ty),
             TExprKind::Static { owner, name, .. } if owner.is_empty() => format!("__k_{}()", name),
             TExprKind::Static { owner, name, mutable: true } => format!("{}::__s_{}().borrow().clone()", owner, name),
             TExprKind::Static { owner, name, mutable: false } => format!("{}::__c_{}()", owner, name),
@@ -189,6 +187,25 @@ impl Gen<'_> {
         (binds, names.join(", "))
     }
 
+    /// `self`, to read a field of or call a method on.
+    fn me_path(&self) -> &'static str {
+        match self.me.get() {
+            Me::Borrowed => "self",
+            Me::Object => "__me.borrow()",
+            Me::Copy => "__me",
+        }
+    }
+
+    /// `self.field`.
+    fn self_field(&self, field: &str, wrapped: bool, ty: &Type) -> String {
+        let own = format!("{}.{}", self.me_path(), rid(field));
+        let read = if wrapped { format!("__unset({}.clone(), {:?})", own, field) } else { clone_if(own, ty) };
+        match self.me.get() {
+            Me::Object => format!("{{ let __t = {}; __t }}", read),
+            _ => read,
+        }
+    }
+
     /// A value used without taking it: a variable is borrowed in place, anything else is
     /// evaluated (in parentheses).
     pub(crate) fn recv(&self, e: &TExpr) -> String {
@@ -210,7 +227,9 @@ impl Gen<'_> {
     fn recv_place(&self, e: &TExpr, n: &mut usize) -> Option<(String, String)> {
         match &e.kind {
             TExprKind::Local(name) => Some((String::new(), rid(name))),
-            TExprKind::SelfField { field, wrapped: false } => Some((String::new(), format!("self.{}", rid(field)))),
+            TExprKind::SelfField { field, wrapped: false } => {
+                (self.me.get() != Me::Object).then(|| (String::new(), format!("{}.{}", self.me_path(), rid(field))))
+            }
             TExprKind::Field { recv, field } if matches!(recv.ty, Type::Struct(..)) => {
                 let (pre, b) = self.recv_place(recv, n)?;
                 Some((pre, format!("{}.{}", b, rid(field))))
@@ -301,6 +320,12 @@ impl Gen<'_> {
             Callee::Static { owner, name, targs } => {
                 format!("{{ {}{}{}::__s_{}({}) }}", binds, owner, self.turbofish(targs), name, names)
             }
+            Callee::SelfMethod(name) if self.me.get() == Me::Object => {
+                format!("{{ {}let __t = __me.borrow_mut().{}({}); __t }}", binds, rid(name), names)
+            }
+            Callee::SuperMethod { owner, name } if self.me.get() == Me::Object => {
+                format!("{{ {}let __t = __me.borrow_mut().__{}__{}({}); __t }}", binds, owner, name, names)
+            }
             Callee::SelfMethod(name) => format!("{{ {}self.{}({}) }}", binds, rid(name), names),
             Callee::SuperMethod { owner, name } => format!("{{ {}self.__{}__{}({}) }}", binds, owner, name, names),
             Callee::Method { recv, name, dispatch } => {
@@ -315,7 +340,7 @@ impl Gen<'_> {
                 format!("{{ {}{}let __r = &{}; let __t = {}; __t }}", setup, binds, r, call)
             }
             Callee::StructMethod { recv, name } if matches!(recv.kind, TExprKind::StructSelf) => {
-                format!("{{ {}self.{}({}) }}", binds, rid(name), names)
+                format!("{{ {}{}.{}({}) }}", binds, self.me_path(), rid(name), names)
             }
             Callee::StructMethod { recv, name } => {
                 let (setup, r) = self.receiver(recv);

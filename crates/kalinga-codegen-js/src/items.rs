@@ -223,8 +223,12 @@ impl Gen<'_> {
                 continue;
             };
             let stat = if m.is_static { "static " } else { "" };
-            let _ =
-                writeln!(out, "  {}{}({}) {{\n{}  }}", stat, method_id(&meth.name), params(&m.sig), self.body(b, 2));
+            let mut body = self.body(b, 2);
+            if b.is_async && !m.is_static {
+                // The job works on a copy of the struct, taken now.
+                body = format!("    return (function () {{\n{}    }}).call($kl.clone(this));\n", body);
+            }
+            let _ = writeln!(out, "  {}{}({}) {{\n{}  }}", stat, method_id(&meth.name), params(&m.sig), body);
         }
         let mut generated: Vec<&String> = info.generated.iter().collect();
         generated.sort();

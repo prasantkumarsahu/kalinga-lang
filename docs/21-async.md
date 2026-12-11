@@ -164,31 +164,96 @@ Output:
 got 42
 ```
 
-## Static async methods
+## Async methods
 
-Classes can have `static async fn`:
+A method can be `async` too. It reads and changes the object's fields as usual:
 
 ```kalinga
-class Loader {
-    static async fn load(id: int) -> int {
+class Player {
+    var x: int = 0
+
+    async fn walk(steps: int) {
+        for i in 0..steps {
+            await Time.wait(0.01)
+            self.x += 1
+        }
+    }
+
+    async fn walk_twice() -> int {
+        await self.walk(2)
+        await self.walk(3)
+        return self.x
+    }
+
+    static async fn load() -> Player {
         await Time.wait(0.01)
-        return id * 10
+        return Player()
     }
 }
 
 async fn main() {
-    println(await Loader.load(4))
+    p = await Player.load()
+    job = Async.spawn(p.walk(10))
+    await Time.wait(0.001)
+    println("walking, still usable:", p.x < 10)
+    await job
+    println(await p.walk_twice())
 }
 ```
 
 Output:
 
 ```text
-40
+walking, still usable: true
+15
 ```
 
-Instance methods cannot be `async` yet; write an `async fn` that takes the object instead
-(like `delayed(log, ...)` above).
+The object is not locked while the method waits, so other jobs can use it and change it:
+a field read before an `await` may be different after it.
+
+Interfaces and abstract classes can ask for `async` methods, and an interface can give one
+a body. An `async` method can be overridden only by another `async` one, with the same
+result:
+
+```kalinga
+interface Source {
+    async fn load(id: int) -> str
+
+    async fn load_all(n: int) -> [str] {
+        var out: [str] = []
+        for i in 0..n {
+            out.push(await self.load(i))
+        }
+        return out
+    }
+}
+
+class Disk : Source {
+    override async fn load(id: int) -> str {
+        await Time.wait(0.01)
+        return "file {id}"
+    }
+}
+
+async fn main() {
+    s: Source = Disk()
+    println(await s.load_all(2))
+}
+```
+
+Output:
+
+```text
+[file 0, file 1]
+```
+
+- On a **struct**, an `async` method works on a copy of the struct, taken when it is called.
+  It cannot change `self`, so it cannot be a `mut fn`.
+- `init` cannot call the object's `async` methods: the object is not finished yet. Write a
+  `static async fn` that creates it, like `Player.load` above.
+- A method that uses `Async.run(self.walk(1))` fails when it runs, as the object is busy
+  with that method ([Re-entrant objects](23-safety-and-errors.md#re-entrant-objects)). Make
+  it `async` and use `await`.
 
 ## Mistakes the compiler catches
 

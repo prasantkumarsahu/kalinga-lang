@@ -1,0 +1,198 @@
+// `async` methods of classes, interfaces, generic classes and structs.
+interface Source<T> {
+    async fn load(id: int) -> T
+
+    async fn load_all(n: int) -> [T] {
+        var out: [T] = []
+        for i in 0..n {
+            out.push(await self.load(i))
+        }
+        return out
+    }
+
+    async fn twice(id: int) -> (T, T) {
+        return (await self.load(id), await self.load(id))
+    }
+}
+
+class Names : Source<str> {
+    var calls: int = 0
+    var log: [str]
+    var seen: {str: int}
+
+    override async fn load(id: int) -> str {
+        await Time.wait(0.001)
+        self.calls += 1
+        name = "name {id}"
+        self.log.push(name)
+        self.seen[name] = await self.id(self.seen.len())
+        self.note(name)
+        return name
+    }
+
+    private async fn id(n: int) -> int {
+        await Time.wait(0.001)
+        return n
+    }
+
+    fn note(name: str) {
+        self.log[0] += "!"
+    }
+
+    // Written with its full type.
+    override fn twice(id: int) -> Async<(str, str)> {
+        return both("a{id}", "b")
+    }
+}
+
+async fn both(a: str, b: str) -> (str, str) {
+    return (a, b)
+}
+
+abstract class Unit<T> {
+    var pos: T
+    var moves: [T]
+    name: str
+
+    init(name: str, pos: T) {
+        self.name = name
+        self.pos = pos
+    }
+
+    abstract async fn step(to : T)
+
+    async fn walk(path: [T]) -> int {
+        for p in path {
+            await self.step(p)
+        }
+        return self.moves.len()
+    }
+
+    async fn swap<R>(x: R, f: fn(T) -> R) -> (R, R) {
+        await Time.wait(0.001)
+        return (f(self.pos), x)
+    }
+}
+
+class Hero : Unit<int> {
+    var speed: int = 1
+    var friend: Hero? = none
+
+    init(name: str) {
+        super(name, 0)
+    }
+
+    override async fn step(to: int) {
+        await Time.wait(0.001)
+        self.pos = to * self.speed
+        self.moves.push(self.pos)
+        println(self.name, "at", self.pos)
+    }
+
+    async fn me() -> Hero {
+        return self
+    }
+
+    async fn checked(n: int) -> Result<int, str> {
+        if n < 0 {
+            return Err("{self.name}: {n}")
+        }
+        a = (await self.checked(n - 2))?
+        return Ok(a)
+    }
+}
+
+class Fast : Hero {
+    init() {
+        super("fast")
+        self.speed = 10
+    }
+
+    override async fn walk(path: [int]) -> int {
+        n = await super.walk(path)
+        if f = self.friend {
+            println("friend", f.name, f.pos)
+        }
+        return n + 100
+    }
+}
+
+struct Delay {
+    ms: int
+    var label: str
+
+    async fn wait() -> str {
+        await Time.wait(float(self.ms) / 1000.0)
+        return self.text()
+    }
+
+    fn text() -> str {
+        return "{self.label}:{self.ms}"
+    }
+
+    async fn copy() -> Delay {
+        return self
+    }
+}
+
+struct Pair<T> {
+    a: T
+    b: T
+
+    async fn later() -> [T] {
+        await Time.wait(0.001)
+        return [self.a, self.b]
+    }
+}
+
+class Counter {
+    var n: int = 0
+
+    async fn run(times: int) {
+        for i in 0..times {
+            await Time.wait(0.001)
+            self.n += 1
+        }
+    }
+
+    static async fn make(n: int) -> Counter {
+        c = Counter()
+        await c.run(n)
+        return c
+    }
+}
+
+async fn fetch<T: Source<str>>(s: T) -> [str] {
+    return await s.load_all(2)
+}
+
+async fn main() {
+    names = Names()
+    println(await names.load(7))
+    println(await names.load_all(2), names.calls, names.log, names.seen)
+    s: Source<str> = names
+    println(await s.load(9), await s.twice(3), await fetch(names))
+
+    h = Hero("hero")
+    u: Unit<int> = h
+    println(await u.walk([3, 4]), h.pos)
+    f = Fast()
+    f.friend = h
+    units: [Unit<int>] = [f, u]
+    println(await Async.all(units.map(fn(x) => x.walk([5]))))
+    println(await u.swap("x", fn(p) => "p{p}"), (await h.me()).name)
+    println(await h.checked(3))
+
+    var d = Delay(2, "d")
+    job = d.wait()
+    d.label = "changed"
+    println(await job, await d.wait(), (await d.copy()).label)
+    println(await Pair("x", "y").later())
+
+    c = await Counter.make(2)
+    jobs = [c.run(5), c.run(5)]
+    await Async.all(jobs)
+    bg = Async.spawn(c.run(1))
+    await bg
+    println(c.n)
+}
