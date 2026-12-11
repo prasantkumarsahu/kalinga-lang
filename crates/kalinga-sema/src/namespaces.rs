@@ -545,11 +545,7 @@ impl<'a> Resolver<'a> {
     fn arms(&self, arms: &mut [MatchArm], sc: &mut Scope) -> Result<()> {
         for arm in arms {
             sc.push();
-            if let Pattern::Variant(_, binds) = &arm.pattern {
-                for b in binds {
-                    sc.add(b);
-                }
-            }
+            pattern_names(&arm.pattern, &mut |b| sc.add(b));
             let r = self.block(&mut arm.body, sc);
             sc.pop();
             r?;
@@ -639,13 +635,13 @@ impl<'a> Resolver<'a> {
                 self.expr(r, sc)?;
             }
             ExprKind::Unary(_, x) | ExprKind::Await(x) | ExprKind::Try(x) => self.expr(x, sc)?,
-            ExprKind::MethodCall(recv, _, args) => {
+            ExprKind::MethodCall(recv, _, args) | ExprKind::OptMethodCall(recv, _, args) => {
                 self.expr(recv, sc)?;
                 for a in args {
                     self.expr(a, sc)?;
                 }
             }
-            ExprKind::Field(recv, _) => self.expr(recv, sc)?,
+            ExprKind::Field(recv, _) | ExprKind::OptField(recv, _) => self.expr(recv, sc)?,
             ExprKind::Slice(b, from, to) => {
                 self.expr(b, sc)?;
                 for x in [from, to].into_iter().flatten() {
@@ -696,4 +692,20 @@ fn show_units(units: &[String]) -> String {
         .map(|u| if u.is_empty() { "this project".to_string() } else { format!("`{}`", u.replace("std_", "std/")) })
         .collect::<Vec<_>>()
         .join(" and ")
+}
+
+/// The names a pattern may bind: a variant's values, and the bare names inside a tuple.
+fn pattern_names(p: &Pattern, add: &mut impl FnMut(&String)) {
+    match p {
+        Pattern::Variant(_, binds) => binds.iter().for_each(&mut *add),
+        Pattern::Tuple(parts) => {
+            for (part, _) in parts {
+                match part {
+                    Pattern::Variant(name, binds) if binds.is_empty() => add(name),
+                    _ => pattern_names(part, add),
+                }
+            }
+        }
+        _ => {}
+    }
 }

@@ -12,13 +12,15 @@
 //!     in a class or struct;
 //!   - `private(set) name: T` becomes `private(set) var name: T`;
 //!   - fields that code changes become `var name: T` (found by the checker, `fix_fields`).
+//! - 0.8: `x?.y` is optional chaining, so 0.7's `x?.y` (`?` on `x`, then `.y`) becomes
+//!   `(x?).y`. Only for code written before 0.8.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use kalinga_syntax::error::Diagnostic;
 use kalinga_syntax::lexer;
-use kalinga_syntax::token::{Tok, Token};
+use kalinga_syntax::token::{StrPart, Tok, Token};
 
 use crate::error::{DriverError, Result, SourceMap};
 
@@ -51,6 +53,8 @@ pub struct Fixed {
     pub changed: usize,
     /// `print(` calls left alone because the code's version is unknown.
     pub held_back: usize,
+    /// `x?.y` left alone because the code's version is unknown.
+    pub held_back_chains: usize,
 }
 
 /// `source`, written for version `from` (unknown when `None`), with the migrations for it
@@ -74,6 +78,14 @@ pub fn fix_source(source: &str, from: Option<LangVersion>) -> std::result::Resul
             }
         }
     }
+    let chains = try_then_dot(&tokens);
+    let mut held_back_chains = 0;
+    match from {
+        Some(v) if v < (0, 8) => edits.extend(chains),
+        Some(_) => {}
+        // Each chain is a `(` and a `)`.
+        None => held_back_chains = chains.len() / 2,
+    }
     edits.extend(fixed_by_default(&tokens));
     edits.sort_by_key(|(l, c, _, _)| (*l, *c));
     let mut text = source.to_string();
@@ -83,10 +95,127 @@ pub fn fix_source(source: &str, from: Option<LangVersion>) -> std::result::Resul
             && source[offset..].starts_with(old)
         {
             text.replace_range(offset..offset + old.len(), new);
-            changed += 1;
+            // An inserted `(` pairs with an inserted `)`: one place.
+            if !(old.is_empty() && *new == "(") {
+                changed += 1;
+            }
         }
     }
-    Ok(Fixed { text, changed, held_back })
+    Ok(Fixed { text, changed, held_back, held_back_chains })
+}
+
+/// Before 0.8, `x?.y` meant `(x?).y`: for each, the `(` to insert where `x` starts and the
+/// `)` to insert before the `.`.
+fn try_then_dot(tokens: &[Token]) -> Vec<(usize, usize, &'static str, &'static str)> {
+    let mut edits = vec![];
+    for (i, t) in tokens.iter().enumerate() {
+        // The code inside a string's `{...}`.
+        if let Tok::InterpStr(parts) = &t.tok {
+            for part in parts {
+                if let StrPart::Code(code, at) = part
+                    && let Ok(tokens) = lexer::lex_at(code, *at)
+                {
+                    edits.extend(try_then_dot(&tokens));
+                }
+            }
+        }
+        if t.tok != Tok::Question || tokens.get(i + 1).map(|n| &n.tok) != Some(&Tok::Dot) {
+            continue;
+        }
+        let Some(start) = operand_start(tokens, i) else { continue };
+        let (s, dot) = (&tokens[start].pos, &tokens[i + 1].pos);
+        edits.push((s.line, s.col, "", "("));
+        edits.push((dot.line, dot.col, "", ")"));
+    }
+    edits
+}
+
+/// Where the operand ending just before `tokens[end]` starts: a name or literal followed by
+/// `.name`, calls, indexes and `?`s.
+fn operand_start(tokens: &[Token], end: usize) -> Option<usize> {
+    let mut k = end.checked_sub(1)?;
+    loop {
+        match tokens[k].tok {
+            Tok::Question => k = k.checked_sub(1)?,
+            Tok::RParen | Tok::RBracket => {
+                let open = matching_open(tokens, k)?;
+                // A call or index when something comes right before it, else `(...)` itself.
+                match open.checked_sub(1).map(|p| &tokens[p].tok) {
+                    Some(t) if ends_operand(t) => k = open - 1,
+                    // `name<T>(...)`: continue from the name.
+                    Some(Tok::Gt) => match type_args_start(tokens, open - 1) {
+                        Some(name) => k = name,
+                        None => return Some(open),
+                    },
+                    _ => return Some(open),
+                }
+            }
+            ref t if ends_operand(t) => {
+                if k >= 2 && tokens[k - 1].tok == Tok::Dot && ends_operand(&tokens[k - 2].tok) {
+                    k -= 2;
+                } else {
+                    return Some(k);
+                }
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn ends_operand(t: &Tok) -> bool {
+    matches!(
+        t,
+        Tok::Ident(_)
+            | Tok::Int(_)
+            | Tok::Float(_)
+            | Tok::Str(_)
+            | Tok::InterpStr(_)
+            | Tok::True
+            | Tok::False
+            | Tok::None
+            | Tok::SelfKw
+            | Tok::Super
+            | Tok::RParen
+            | Tok::RBracket
+            | Tok::Question
+    )
+}
+
+/// For `name<T, U>`, ending with the `>` at `close`: where `name` is.
+fn type_args_start(tokens: &[Token], close: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for k in (1..=close).rev() {
+        match tokens[k].tok {
+            Tok::Gt => depth += 1,
+            Tok::Lt => {
+                depth -= 1;
+                if depth == 0 {
+                    return matches!(tokens[k - 1].tok, Tok::Ident(_)).then_some(k - 1);
+                }
+            }
+            Tok::Ident(_) | Tok::Comma | Tok::Question | Tok::LBracket | Tok::RBracket => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The `(` or `[` that the `)` or `]` at `close` closes.
+fn matching_open(tokens: &[Token], close: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for k in (0..=close).rev() {
+        match tokens[k].tok {
+            Tok::RParen | Tok::RBracket => depth += 1,
+            Tok::LParen | Tok::LBracket => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The 0.7 rewrites that need only the tokens (see the module docs). Local scopes are
@@ -260,6 +389,8 @@ pub struct FixReport {
     pub changed: Vec<(PathBuf, usize)>,
     /// Files with `print(` calls left alone because their version is unknown, and how many.
     pub held_back: Vec<(PathBuf, usize)>,
+    /// Files with `x?.y` left alone because their version is unknown, and how many.
+    pub held_back_chains: Vec<(PathBuf, usize)>,
     /// Files left alone because they could not be read as Kalinga (the errors say why).
     pub skipped: Vec<DriverError>,
 }
@@ -280,6 +411,9 @@ pub fn fix_path(path: &Path, from: Option<LangVersion>) -> Result<FixReport> {
                 }
                 if fixed.held_back > 0 {
                     report.held_back.push((file.clone(), fixed.held_back));
+                }
+                if fixed.held_back_chains > 0 {
+                    report.held_back_chains.push((file.clone(), fixed.held_back_chains));
                 }
                 texts.insert(file, fixed.text);
             }
@@ -344,9 +478,55 @@ mod tests {
     #[test]
     fn print_calls_in_0_5_code_stay() {
         let source = "fn main() {\n    print(\"no newline\")\n}\n";
-        assert_eq!(fixed(source, Some((0, 5))), Fixed { text: source.into(), changed: 0, held_back: 0 });
+        assert_eq!(
+            fixed(source, Some((0, 5))),
+            Fixed { text: source.into(), changed: 0, held_back: 0, held_back_chains: 0 }
+        );
         // Of unknown version: left alone, and counted.
-        assert_eq!(fixed(source, None), Fixed { text: source.into(), changed: 0, held_back: 1 });
+        assert_eq!(fixed(source, None), Fixed { text: source.into(), changed: 0, held_back: 1, held_back_chains: 0 });
+    }
+
+    #[test]
+    fn try_then_dot_in_0_7_code_gets_parentheses() {
+        let source = "fn f(p: P?) -> int? {
+    a = p?.home
+    b = self.find(xs[0])?.size()?.len
+    return (q)?.x
+}
+";
+        let out = fixed(source, Some((0, 7)));
+        assert_eq!(
+            out.text,
+            "fn f(p: P?) -> int? {
+    a = (p?).home
+    b = ((self.find(xs[0])?).size()?).len
+    return ((q)?).x
+}
+"
+        );
+        assert_eq!(out.changed, 4);
+        // Inside strings, after type arguments and after `super`.
+        let source = "    println(\"hi {p?.name}\")
+    a = pick<int, [str]>(x)?.y
+    b = c > (d)?.e
+    super.f()?.g
+";
+        let want = "    println(\"hi {(p?).name}\")
+    a = (pick<int, [str]>(x)?).y
+    b = c > ((d)?).e
+    (super.f()?).g
+";
+        assert_eq!(fixed(source, Some((0, 7))).text, want);
+        let source = "fn f(p: P?) -> int? {
+    a = p?.home
+    b = self.find(xs[0])?.size()?.len
+    return (q)?.x
+}
+";
+        // 0.8 code means chaining; unknown code is left alone and counted.
+        assert_eq!(fixed(source, Some((0, 8))).changed, 0);
+        let unknown = fixed(source, None);
+        assert_eq!((unknown.changed, unknown.held_back_chains), (0, 4));
     }
 
     #[test]

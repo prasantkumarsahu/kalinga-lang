@@ -1,0 +1,7 @@
+fn main() {
+    t = (1, "one")
+    match t {
+        (1, "one", x) => println("x")
+        _ => println("other")
+    }
+}

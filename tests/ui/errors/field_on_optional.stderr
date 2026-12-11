@@ -1,0 +1,3 @@
+tests/ui/errors/field_on_optional.kl:7:14: error: `Pet?` may be `none`; use `?.name` (or `if x = value { ... }`) to read `name`
+7 |     println(p.name)
+  |              ^

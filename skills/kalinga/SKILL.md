@@ -159,8 +159,9 @@ a compile error (or a wrong result) if missed.
 **No null, no exceptions**
 - A missing value is `T?`, either a `T` or `none`. Unwrap with
   `if x = maybe { ... } else { ... }` or `while x = maybe { ... }` (`=` in a condition
-  always unwraps; compare with `==`). There is no `!` unwrap, no `??` and no `?.`. It also
-  works as a value: `n = if x = maybe { x } else { 0 }`.
+  always unwraps; compare with `==`). It also works as a value:
+  `n = if x = maybe { x } else { 0 }`. `p?.name` and `p?.greet()` read or call through an
+  optional, giving `none` when it is `none`. There is no `!` unwrap and no `??`.
 - Failure is `Result<T, E>`: `return Ok(v)` / `return Err(e)`; `value?` returns the error
   early (only inside a function that returns a `Result`); `match r { Ok(v) => ..., Err(e) => ... }`;
   `r.unwrap_or(d)`.
@@ -222,7 +223,8 @@ a compile error (or a wrong result) if missed.
 
 **Enums and match**
 - `enum Shape { Circle(r: float), Empty }`; construct as `Shape.Circle(1.0)`, match as
-  `Circle(r) => ...` (no enum prefix needed in patterns). `match` must cover every case or
+  `Circle(r) => ...` (no enum prefix needed in patterns); tuples match part by part
+  (`match (a, b) { (0, _) => ..., (n, true) => ... }`). `match` must cover every case or
   have `_ =>`; arms on one line are separated by `,`.
 - `if` and `match` can be values (`x = if a > b { a } else { b }`); then `else` is
   required.

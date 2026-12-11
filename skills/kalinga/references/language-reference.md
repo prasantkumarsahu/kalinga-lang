@@ -99,7 +99,7 @@ From lowest to highest. All binary operators are left-associative.
 | 6 | `*` `/` `%` | `int`, `float` |
 | 7 | `-x` `!x` `await x` | numeric / `bool` / `Async<T>` or `Task<T>` (inside `async fn` only) |
 | 8 | `x as C` `x is C` | object → `C?` / `bool` |
-| 9 | `f(...)` `x.m(...)` `x.f` `x[i]` `x?` | postfix; `?` unwraps a `Result` / optional or returns early |
+| 9 | `f(...)` `x.m(...)` `x.f` `x[i]` `x?` `x?.f` `x?.m(...)` | postfix; `?` unwraps a `Result` / optional or returns early; `?.` reads or calls through an optional, or gives `none` |
 
 Assignment operators (statements only): `=` `+=` `-=` `*=` `/=` `%=` (`+=` works on `str`).
 
@@ -116,6 +116,7 @@ if EXPR { ... } [else if EXPR { ... }] [else { ... }]
 if NAME = OPTIONAL_EXPR { ... } [else { ... }]
 match EXPR { PATTERN => STATEMENT_OR_BLOCK ... }     arms on one line need `,` between them
     PATTERN = Variant | Variant(name, _, ...) | Enum.Variant(...) | INT | STRING | true | false | _
+              (PATTERN, PATTERN, ...) on a tuple, where a lower-case name takes its part
 while EXPR { ... }
 while NAME = OPTIONAL_EXPR { ... }
 for NAME in EXPR..EXPR { ... }                       EXPR..=EXPR includes the end
@@ -309,7 +310,8 @@ statement   = [ "var" ] IDENT [ ":" type ] "=" expr            (* no `var` or ty
             | "for" IDENT [ "," IDENT ] "in" expr [ ( ".." | "..=" ) expr ] block
             | "match" expr "{" { pattern "=>" ( block | statement ) [ "," ] } "}"
             | "return" [ expr ] | "break" | "continue" ;
-pattern     = "_" | [ IDENT "." ] IDENT [ "(" IDENT { "," IDENT } ")" ] | [ "-" ] INT | STRING | "true" | "false" ;
+pattern     = "_" | [ IDENT "." ] IDENT [ "(" IDENT { "," IDENT } ")" ] | [ "-" ] INT | STRING | "true" | "false"
+            | "(" pattern "," pattern { "," pattern } ")" ;
 assign_op   = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 
 expr        = or ;
@@ -321,7 +323,7 @@ additive    = term { ( "+" | "-" ) term } ;
 term        = unary { ( "*" | "/" | "%" ) unary } ;
 unary       = ( "-" | "!" | "await" ) unary | cast ;
 cast        = postfix { ( "as" | "is" ) IDENT } ;
-postfix     = primary { "." ( IDENT [ args ] | INT ) | "[" expr "]" | "[" [ expr ] ( ".." | "..=" ) [ expr ] "]" | "?" } ;
+postfix     = primary { ( "." | "?" "." ) ( IDENT [ args ] | INT ) | "[" expr "]" | "[" [ expr ] ( ".." | "..=" ) [ expr ] "]" | "?" } ;
 primary     = INT | FLOAT | STRING | "true" | "false" | "none" | "self"
             | IDENT [ "<" type { "," type } ">" ] [ args ]
             | "super" ( args | "." IDENT args )
@@ -340,7 +342,7 @@ value_block = "{" { statement } expr "}" ;
 Inheritance with generic classes (and generic classes implementing interfaces), type
 parameters on interface methods, operators on classes, mutable global variables (use a
 `static var` member), `async` instance methods, `await` inside lambdas, sharing objects
-between threads, a package registry, tuples in `match` patterns, exceptions
+between threads, a package registry, exceptions
 (`try`/`catch`; use `Result`), `Show` / `Eq` / `Ord` on generic classes and structs,
 `Show` / `Eq` / `Ord` as value types (`[Show]`; use a bound `<T: Show>`), attributes other
 than `#[deprecated]`.

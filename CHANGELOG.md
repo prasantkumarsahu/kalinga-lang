@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+- `x?.y` is now optional chaining (below). It used to mean `(x?).y`, which returns `none`
+  or the error from the whole function. Run `kalinga fix src/` (or `utkal fix`) to write
+  the old meaning as `(x?).y`.
+
+### Language
+- **Optional chaining**: `p?.name`, `p?.greet()` and `pair?.0` read or call through an
+  optional, and give `none` when it is `none`. See
+  [Optionals](docs/07-optionals.md#chaining-ab).
+- **Tuples in `match`**: `match (a, b) { (0, _) => ..., (n, true) => ... }`, with variants,
+  literals, names and nested tuples as parts. Missing cases and arms that can never run
+  are errors. See [Enums and match](docs/08-enums-and-match.md#matching-tuples).
+- `.` on an optional is an error that suggests `?.`.
+
+### Editor
+- Completion after `?.`, and a `matcht` snippet for matching a tuple.
+
 ## 0.7.2
 
 **The website.** Kalinga now has a home page, with the book, live examples and downloads.

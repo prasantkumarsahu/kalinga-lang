@@ -70,6 +70,7 @@ impl Gen<'_> {
                 Type::Optional(_) => format!("$kl.tryO({})", self.expr(v)),
                 _ => format!("$kl.tryR({})", self.expr(v)),
             },
+            TExprKind::OptChain { recv, var, body } => self.opt_chain(recv, var, body),
             TExprKind::Field { recv, field } => {
                 let read = format!("{}.{}", self.recv(recv), field);
                 let read = match &recv.ty {
@@ -228,6 +229,13 @@ impl Gen<'_> {
         }
     }
 
+    /// `recv?.member`: `body` with the value of `recv` as `var`, or `null`.
+    fn opt_chain(&self, recv: &TExpr, var: &str, body: &TExpr) -> String {
+        let v = jid(var);
+        let body = format!("  return {v} === null ? null : {};\n", self.expr(body));
+        self.iife(&v, &body, &self.expr(recv))
+    }
+
     /// A value block as the statements of a function that returns its value.
     pub(crate) fn value_body(&self, b: &TValueBlock) -> String {
         let stmts = self.block_inner(&b.stmts, 2);
@@ -295,6 +303,25 @@ impl Gen<'_> {
                     }
                 }
                 (Some(format!("{}.t === {}", m, js_str(variant))), lines)
+            }
+            TPattern::Bind(name) => (
+                None,
+                format!(
+                    "    const {} = {};
+",
+                    jid(name),
+                    m
+                ),
+            ),
+            TPattern::Tuple(parts) => {
+                let (mut tests, mut lines) = (vec![], String::new());
+                for (i, p) in parts.iter().enumerate() {
+                    let (test, more) = self.pattern(&format!("{}[{}]", m, i), p);
+                    tests.extend(test);
+                    lines += &more;
+                }
+                let test = if tests.is_empty() { None } else { Some(tests.join(" && ")) };
+                (test, lines)
             }
         }
     }

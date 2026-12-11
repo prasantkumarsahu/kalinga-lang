@@ -67,6 +67,14 @@ impl Gen<'_> {
                 _ => format!("({}).await", self.expr(v)),
             },
             TExprKind::Try(v) => format!("({})?", self.expr(v)),
+            TExprKind::OptChain { recv, var, body } => {
+                let (r, b, v) = (self.expr(recv), self.expr(body), rid(var));
+                match body.ty {
+                    Type::Void => format!("{{ if let Some({}) = {} {{ {}; }} }}", v, r, b),
+                    Type::Optional(_) => format!("(match {} {{ Some({}) => {}, None => None }})", r, v, b),
+                    _ => format!("(match {} {{ Some({}) => Some({}), None => None }})", r, v, b),
+                }
+            }
             TExprKind::Field { recv, field } => self.field(recv, field, &e.ty),
             TExprKind::SelfField { field, wrapped: true } => {
                 format!("__unset(self.{}.clone(), {:?})", rid(field), field)

@@ -132,6 +132,10 @@ pub fn walk_expr(v: &mut impl Visitor, e: &TExpr) {
                 }
             }
         }
+        TExprKind::OptChain { recv, body, .. } => {
+            walk_expr(v, recv);
+            walk_expr(v, body);
+        }
         TExprKind::Binary(_, l, r) => {
             walk_expr(v, l);
             walk_expr(v, r);

@@ -79,7 +79,8 @@ fn member_or_expression(before: &str) -> Context {
     }
 }
 
-/// The expression before a `.`: the trailing run of identifiers, dots, calls and indexes.
+/// The expression before a `.`: the trailing run of identifiers, dots, calls, indexes and
+/// `?`s (`p?.home?.`).
 fn receiver(text: &str) -> String {
     let mut depth = 0i32;
     let mut start = text.len();
@@ -88,7 +89,7 @@ fn receiver(text: &str) -> String {
             ')' | ']' => depth += 1,
             '(' | '[' if depth > 0 => depth -= 1,
             _ if depth > 0 => {}
-            c if c.is_alphanumeric() || c == '_' || c == '.' => {}
+            c if c.is_alphanumeric() || c == '_' || c == '.' || c == '?' => {}
             _ => break,
         }
         start = i;

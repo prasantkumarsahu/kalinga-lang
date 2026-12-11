@@ -74,6 +74,13 @@ impl Checker<'_> {
                 Ok(texpr(TExprKind::Call { callee, args }, sig.ret, pos))
             }
             Type::Param(p) => self.param_method(cx, recv_t, &p, name, args, pos),
+            Type::Optional(_) if !builtin_methods(&recv_t.ty).any(|m| m == name) => err(
+                format!(
+                    "`{}` may be `none`; use `?.{}(...)` (or `if x = value {{ ... }}`) to call `{}`",
+                    recv_t.ty, name, name
+                ),
+                pos,
+            ),
             other => unknown(format!("`{}` has no method `{}`", other, name), pos, name, builtin_methods(&other)),
         }
     }

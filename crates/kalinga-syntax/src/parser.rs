@@ -894,8 +894,25 @@ impl Parser {
             Tok::Str(s) => Pattern::Str(s),
             Tok::True => Pattern::Bool(true),
             Tok::False => Pattern::Bool(false),
+            Tok::LParen => {
+                let mut parts = vec![(self.pos(), self.pattern()?)];
+                while self.eat(&Tok::Comma) {
+                    if self.check(&Tok::RParen) {
+                        break;
+                    }
+                    parts.push((self.pos(), self.pattern()?));
+                }
+                self.expect(Tok::RParen, "`)`")?;
+                if parts.len() < 2 {
+                    return err("a tuple pattern needs at least two parts: `(a, b)`", pos);
+                }
+                Pattern::Tuple(parts.into_iter().map(|(at, p)| (p, at)).collect())
+            }
             other => {
-                return err(format!("expected a pattern (a variant, literal or `_`), found {}", other.describe()), pos);
+                return err(
+                    format!("expected a pattern (a variant, literal, tuple or `_`), found {}", other.describe()),
+                    pos,
+                );
             }
         })
     }
@@ -1366,6 +1383,23 @@ impl Parser {
                 } else {
                     e = Expr { kind: ExprKind::Field(Box::new(e), name), pos };
                 }
+            } else if self.check(&Tok::Question) && self.next_is(&Tok::Dot) {
+                // `opt?.name`, `opt?.0` or `opt?.name(args)`: optional chaining.
+                self.advance();
+                self.advance();
+                let name = match *self.peek() {
+                    Tok::Int(n) => {
+                        self.advance();
+                        n.to_string()
+                    }
+                    _ => self.ident("field or method name after `?.`")?.0,
+                };
+                let kind = if self.check(&Tok::LParen) {
+                    ExprKind::OptMethodCall(Box::new(e), name, self.args()?)
+                } else {
+                    ExprKind::OptField(Box::new(e), name)
+                };
+                e = Expr { kind, pos };
             } else if self.check(&Tok::Question) {
                 self.advance();
                 e = Expr { kind: ExprKind::Try(Box::new(e)), pos };

@@ -1,0 +1,3 @@
+tests/ui/errors/tuple_match_unreachable.kl:7:9: error: this arm can never run: the arms before it already match all its values
+7 |         (true, false) => println("never")
+  |         ^

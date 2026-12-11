@@ -81,6 +81,76 @@ fn main() {
 `while name = value` works the same way and repeats until the value is `none` (see
 [Control flow](03-control-flow.md#while-name--value)).
 
+## Chaining: a?.b
+
+`value?.name` reads a field of an optional's value, and `value?.name(...)` calls a
+method on it. When `value` is `none`, nothing is read or called, and the result is
+`none`. The result is optional: `p?.age` is an `int?`. When the field or method is
+already optional, the result stays a single optional (`p?.home` is `Address?`, not
+`Address??`), so you can chain one `?.` after another:
+
+```kalinga
+class Address {
+    city: str
+    init(city: str) {
+        self.city = city
+    }
+}
+
+class Person {
+    name: str
+    home: Address?
+    init(name: str, home: Address?) {
+        self.name = name
+        self.home = home
+    }
+    fn greet() {
+        println("hi, I am {self.name}")
+    }
+}
+
+fn main() {
+    people: [Person?] = [Person("Asha", Address("Puri")), Person("Ravi", none), none]
+    for p in people {
+        println(p?.name, p?.home?.city, p?.home?.city?.len())
+        p?.greet()
+    }
+}
+```
+
+```text
+Asha Puri 4
+hi, I am Asha
+Ravi none none
+hi, I am Ravi
+none none none
+```
+
+A method that returns nothing (like `greet`) is called only when there is a value, and
+the chain is then a statement on its own. Use `.` when the value cannot be `none`: `?.`
+on a plain `Person` is an error. `.` on an optional is an error that suggests `?.`:
+
+```kalinga error
+class Person {
+    name: str = "Asha"
+}
+
+fn main() {
+    p: Person? = Person()
+    println(p.name)
+}
+```
+
+```text
+main.kl:7:14: error: `Person?` may be `none`; use `?.name` (or `if x = value { ... }`) to read `name`
+```
+
+`value?` without a `.` after it is different: in a function that returns an optional, it
+returns `none` from the whole function (see [Passing errors on with
+`?`](16-error-handling.md#passing-errors-on-with-)). Before 0.8, `x?.y` meant that,
+followed by `.y`; `kalinga fix` rewrites such code to `(x?).y` (see
+[Stability](27-stability.md)).
+
 ## Comparing with none
 
 `== none` and `!= none` test whether a value is present:

@@ -98,7 +98,7 @@
   "match": {
     "prefix": "match",
     "body": ["match ${1:value} {", "\t${2:Pattern} => $3", "\t_ => $0", "}"],
-    "description": "Match on an enum, int, str or bool"
+    "description": "Match on an enum, int, str, bool or tuple"
   },
   "lambda": {
     "prefix": "lam",
@@ -191,6 +191,11 @@
     "prefix": "resfn",
     "body": ["fn ${1:name}(${2}) -> Result<${3:int}, str> {", "\t$0", "\treturn Ok(${4:0})", "}"],
     "description": "Function that can fail: returns Ok(value) or Err(message)"
+  },
+  "match tuple": {
+    "prefix": "matcht",
+    "body": ["match (${1:a}, ${2:b}) {", "	(${3:_}, ${4:_}) => $0", "	_ => ", "}"],
+    "description": "Match on two or more values at once"
   },
   "match result": {
     "prefix": "matchr",

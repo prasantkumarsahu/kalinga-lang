@@ -1,0 +1,10 @@
+class Pet {
+    fn speak() -> str {
+        return "woof"
+    }
+}
+
+fn main() {
+    p: Pet? = none
+    println(p.speak())
+}

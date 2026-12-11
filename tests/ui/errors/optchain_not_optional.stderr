@@ -1,0 +1,3 @@
+tests/ui/errors/optchain_not_optional.kl:7:14: error: `?.` works on an optional, not on `Pet`; use `.`
+7 |     println(p?.name)
+  |              ^

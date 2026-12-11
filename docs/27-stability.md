@@ -23,6 +23,8 @@ The rules so far:
   `const NAME: T = v` becomes `NAME: T = v` at the top level and `static NAME: T = v` in a
   class or struct; fields that code changes become `var` fields, and `private(set)` fields
   become `private(set) var`.
+- **0.8**, for code written before 0.8: `x?.y` becomes `(x?).y`, since `?.` is now
+  [optional chaining](07-optionals.md#chaining-ab).
 
 ## What changes come with a fix rule
 
@@ -46,13 +48,12 @@ The rules so far:
 - **Performance**: how fast programs run and how much memory they use can change; the aim
   is that it only improves.
 
-## Not in 0.7
+## Not in 0.8
 
 These are known gaps, so code does not depend on them working in a particular way yet:
-`?.` on optionals, `async` instance methods, objects shared across threads (only values
+`async` instance methods, objects shared across threads (only values
 cross threads), exceptions (use `Result`), inheritance with generic classes (and generic
-classes implementing interfaces), type parameters on interface methods, and tuples in
-`match` patterns.
+classes implementing interfaces), and type parameters on interface methods.
 
 ## Versions
 
