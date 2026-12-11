@@ -1,0 +1,168 @@
+interface Store<T> {
+    fn put(x: T)
+    fn all() -> [T]
+
+    fn count() -> int {
+        return self.all().len()
+    }
+}
+
+interface Named {
+    fn name() -> str
+}
+
+class Crate<T> : Store<T>, Named {
+    var items: [T]
+    var last: T
+
+    init(first: T) {
+        self.items = [first]
+        self.last = first
+    }
+
+    override fn put(x: T) {
+        self.items.push(x)
+        self.last = x
+    }
+
+    override fn all() -> [T] {
+        return self.items
+    }
+
+    override fn name() -> str {
+        return "box"
+    }
+
+    fn me() -> Crate<T> {
+        return self
+    }
+}
+
+// Generic extends generic.
+class Loud<T: Show> : Crate<T> {
+    var shouts: int = 0
+
+    init(first: T) {
+        super(first)
+    }
+
+    override fn put(x: T) {
+        self.shouts += 1
+        println("put {x} after {self.last}")
+        super.put(x)
+    }
+}
+
+// Non-generic extends generic.
+class Ints : Crate<int> {
+    init() {
+        super(1)
+    }
+
+    fn total() -> int {
+        var t = self.last * 0
+        for x in self.items {
+            t += x
+        }
+        return t
+    }
+
+    override fn name() -> str {
+        return "ints"
+    }
+}
+
+// Different argument, and a bare class in between.
+class Pairs<A, B> : Crate<(A, B)> {
+    init(a: A, b: B) {
+        super((a, b))
+    }
+
+    fn firsts() -> [A] {
+        return self.all().map(fn(p) => p.0)
+    }
+}
+
+abstract class Shape<T> {
+    abstract fn area() -> T
+
+    fn twice() -> (T, T) {
+        return (self.area(), self.area())
+    }
+}
+
+class Square : Shape<float> {
+    s: float
+
+    init(s: float) {
+        self.s = s
+    }
+
+    override fn area() -> float {
+        return self.s * self.s
+    }
+}
+
+fn dump<T: Show>(s: Store<T>) {
+    println("{s.count()}: {s.all()}")
+}
+
+fn peek<T>(b: Crate<T>) -> T {
+    return b.last
+}
+
+fn label<N: Named>(n: N) -> str {
+    return n.name().upper()
+}
+
+class Plain {
+    x: int = 3
+}
+
+// Generic extends non-generic.
+class Tagged<T> : Plain {
+    tag: T
+
+    init(tag: T) {
+        self.tag = tag
+    }
+}
+
+fn main() {
+    b = Crate(1)
+    b.put(2)
+    dump(b)
+    l = Loud("a")
+    l.put("b")
+    dump(l)
+    println(peek(l), l.shouts, l.count())
+    i = Ints()
+    i.put(41)
+    println(i.total(), peek(i), label(i), label(b), i.last)
+    dump(i)
+    p = Pairs("x", 2)
+    p.put(("y", 3))
+    println(p.firsts(), p.last)
+    boxes: [Crate<int>] = [b, i, Loud(9)]
+    for x in boxes {
+        x.put(7)
+        x.last = 8
+        x.last += 1
+        println(x.name(), x.all(), x.last, x is Ints, x.me().count())
+        if j = x as Ints {
+            println("ints", j.total())
+        }
+    }
+    s: Shape<float> = Square(3.0)
+    println(s.twice(), s is Square)
+    t = Tagged("hi")
+    q: Plain = t
+    println(t.tag, t.x, q.x)
+    st: Store<int> = i
+    println(st.count(), st is Ints)
+    if k = st as Ints {
+        println(k.name())
+    }
+    e: Crate<int?> = Crate(none)
+    println(e.all())
+}

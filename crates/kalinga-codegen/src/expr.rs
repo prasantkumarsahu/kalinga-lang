@@ -35,7 +35,7 @@ impl Gen<'_> {
                     let not = if *op == BinOp::Ne { "!" } else { "" };
                     format!("{}__KlEq::__eq(&{}, &{})", not, self.expr(l), self.expr(r))
                 } else if matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
-                    && matches!(l.ty, Type::Class(_) | Type::Param(_) | Type::Struct(..))
+                    && matches!(l.ty, Type::Class(_) | Type::Generic(..) | Type::Param(_) | Type::Struct(..))
                 {
                     let test = match op {
                         BinOp::Lt => "is_lt",
@@ -232,10 +232,12 @@ impl Gen<'_> {
                 let read = clone_if(format!("{}.{}", r, rid(field)), ty);
                 return if setup.is_empty() { read } else { format!("{{ {}let __t = {}; __t }}", setup, read) };
             }
-            Type::Generic(c, _) if self.m.is_wrapped_field(c, field) => {
+            Type::Class(c) | Type::Generic(c, _) if self.m.has_subclasses(c) => {
+                format!("{}.borrow().__get_{}()", r, field)
+            }
+            Type::Class(c) | Type::Generic(c, _) if self.m.is_wrapped_field(c, field) => {
                 format!("__unset({}.borrow().{}.clone(), {:?})", r, rid(field), field)
             }
-            Type::Class(c) if self.m.has_subclasses(c) => format!("{}.borrow().__get_{}()", r, field),
             _ => clone_if(format!("{}.borrow().{}", r, rid(field)), ty),
         };
         format!("{{ {}let __t = {}; __t }}", setup, read)
@@ -286,7 +288,9 @@ impl Gen<'_> {
                 if self.m.has_subclasses(class) { format!("({} as {})", code, self.rty(ty)) } else { code }
             }
             Callee::New { class, targs } => {
-                format!("{{ {}{}{}::__new({}) }}", binds, class, self.turbofish(targs), names)
+                let code = format!("{}{}::__new({})", class, self.turbofish(targs), names);
+                let code = if self.m.has_subclasses(class) { format!("({} as {})", code, self.rty(ty)) } else { code };
+                format!("{{ {}{} }}", binds, code)
             }
             Callee::StructNew { strukt, targs } => {
                 let fields = &self.m.structs[strukt].fields;
@@ -334,7 +338,9 @@ impl Gen<'_> {
                     format!("{{ {}{}.sort_by(|a, b| a.total_cmp(b)); }}", pre, p)
                 }
                 // Objects and type parameters order through `__KlOrd` (and `compare`).
-                Type::Array(elem) if matches!(**elem, Type::Param(_) | Type::Class(_) | Type::Struct(..)) => {
+                Type::Array(elem)
+                    if matches!(**elem, Type::Param(_) | Type::Class(_) | Type::Generic(..) | Type::Struct(..)) =>
+                {
                     format!("{{ {}{}.sort_by(|a, b| __KlOrd::__cmp(a, b)); }}", pre, p)
                 }
                 _ => format!("{{ {}{}.sort(); }}", pre, p),

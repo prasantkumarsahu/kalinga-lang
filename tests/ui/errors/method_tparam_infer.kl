@@ -1,0 +1,9 @@
+class Maker {
+    fn none_of<R>() -> [R] {
+        return []
+    }
+}
+
+fn main() {
+    println(Maker().none_of())
+}

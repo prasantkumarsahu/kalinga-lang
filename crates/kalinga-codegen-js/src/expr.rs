@@ -74,7 +74,7 @@ impl Gen<'_> {
             TExprKind::Field { recv, field } => {
                 let read = format!("{}.{}", self.recv(recv), field);
                 let read = match &recv.ty {
-                    Type::Generic(c, _) if self.m.is_wrapped_field(c, field) => {
+                    Type::Class(c) | Type::Generic(c, _) if self.m.is_wrapped_field(c, field) => {
                         format!("$kl.unset({}, {})", read, js_str(field))
                     }
                     _ => read,

@@ -1,0 +1,3 @@
+tests/ui/errors/method_tparam_bound.kl:5:1: error: `Log.put` must match `Sink.put<R: Show>(x: R) -> void`
+5 | class Log : Sink {
+  | ^^^^^

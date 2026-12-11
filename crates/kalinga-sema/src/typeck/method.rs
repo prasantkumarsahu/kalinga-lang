@@ -7,12 +7,21 @@ use kalinga_syntax::error::{Result, Span, err};
 use super::{Checker, Ctx, bound_hint, texpr};
 use crate::builtins;
 use crate::index::{PROBE, registry_receiver};
+use crate::model::object_parts;
 use crate::suggest::unknown;
 use crate::tast::*;
-use crate::types::{Type, subst_sig};
+use crate::types::{Type, subst, subst_sig};
 
 impl Checker<'_> {
-    pub(super) fn method_call(&self, cx: &mut Ctx, recv: &Expr, name: &str, args: &[Expr], pos: Span) -> Result<TExpr> {
+    pub(super) fn method_call(
+        &self,
+        cx: &mut Ctx,
+        recv: &Expr,
+        name: &str,
+        args: &[Expr],
+        expected: Option<&Type>,
+        pos: Span,
+    ) -> Result<TExpr> {
         if name == PROBE {
             return self.probe_members(cx, recv, pos);
         }
@@ -33,7 +42,7 @@ impl Checker<'_> {
             }
         }
         if matches!(recv.kind, ExprKind::SelfRef) {
-            return self.self_method_call(cx, recv, name, args, pos);
+            return self.self_method_call(cx, recv, name, args, expected, pos);
         }
         let recv_t = self.expr(cx, recv, None)?;
         match recv_t.ty.clone() {
@@ -48,19 +57,7 @@ impl Checker<'_> {
                 self.mutating_method(cx, recv, name, args, pos)
             }
             Type::Array(_) | Type::Str | Type::Map(..) => self.value_method(cx, recv_t, name, args, pos),
-            Type::Generic(c, targs) => {
-                let Some((owner, sig)) = self.m.find_method(&c, name) else {
-                    let methods = self.class_methods(&c);
-                    let names = methods.iter().map(String::as_str);
-                    return unknown(format!("`{}` has no method `{}`", recv_t.ty, name), pos, name, names);
-                };
-                self.check_method_access(cx, &owner, name, pos)?;
-                let sig = subst_sig(&sig, &self.m.bindings(&c, &targs));
-                let args = self.args(cx, &sig, args, pos, name)?;
-                let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch: None };
-                Ok(texpr(TExprKind::Call { callee, args }, sig.ret, pos))
-            }
-            Type::Class(c) => self.object_method(cx, recv_t, &c, name, args, pos),
+            Type::Class(_) | Type::Generic(..) => self.object_method(cx, recv_t, name, args, expected, pos),
             Type::Interface(i, iargs) => {
                 let Some(sig) = self.m.interface_method_of(&i, &iargs, name) else {
                     let closure = self.m.iface_closure(&i);
@@ -68,12 +65,12 @@ impl Checker<'_> {
                         closure.iter().flat_map(|x| self.m.interfaces[x].methods.iter().map(|(n, _)| n.as_str()));
                     return unknown(format!("interface `{}` has no method `{}`", i, name), pos, name, methods);
                 };
-                let args = self.args(cx, &sig, args, pos, name)?;
+                let generics = self.m.iface_method_generics(&i, &iargs, name);
                 let dispatch = self.m.declaring_interface(&i, name);
                 let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch };
-                Ok(texpr(TExprKind::Call { callee, args }, sig.ret, pos))
+                self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
             }
-            Type::Param(p) => self.param_method(cx, recv_t, &p, name, args, pos),
+            Type::Param(p) => self.param_method(cx, recv_t, &p, name, args, expected, pos),
             Type::Optional(_) if !builtin_methods(&recv_t.ty).any(|m| m == name) => err(
                 format!(
                     "`{}` may be `none`; use `?.{}(...)` (or `if x = value {{ ... }}`) to call `{}`",
@@ -85,7 +82,15 @@ impl Checker<'_> {
         }
     }
 
-    fn self_method_call(&self, cx: &mut Ctx, recv: &Expr, name: &str, args: &[Expr], pos: Span) -> Result<TExpr> {
+    fn self_method_call(
+        &self,
+        cx: &mut Ctx,
+        recv: &Expr,
+        name: &str,
+        args: &[Expr],
+        expected: Option<&Type>,
+        pos: Span,
+    ) -> Result<TExpr> {
         // In an interface's default method: the interface's own methods (and its supers').
         if let Some(i) = cx.iface.clone() {
             let own: Vec<Type> = self.m.interfaces[&i].tparams.iter().map(|t| Type::Param(t.clone())).collect();
@@ -94,8 +99,9 @@ impl Checker<'_> {
                 let methods = closure.iter().flat_map(|x| self.m.interfaces[x].methods.iter().map(|(n, _)| n.as_str()));
                 return unknown(format!("interface `{}` has no method `{}`", i, name), pos, name, methods);
             };
-            let args = self.args(cx, &sig, args, pos, name)?;
-            return Ok(texpr(TExprKind::Call { callee: Callee::SelfMethod(name.to_string()), args }, sig.ret, pos));
+            let generics = self.m.iface_method_generics(&i, &own, name);
+            let callee = Callee::SelfMethod(name.to_string());
+            return self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name);
         }
         if let Some(st) = cx.strukt.clone() {
             if cx.is_static {
@@ -118,7 +124,8 @@ impl Checker<'_> {
             None => {
                 if let Some(Type::Func(ps, r)) = self.func_field(&class, name) {
                     let ft = self.field_type(cx, &class, name, pos)?;
-                    let f = texpr(TExprKind::SelfField { field: name.to_string(), wrapped: false }, ft, pos);
+                    let wrapped = self.m.is_wrapped_field(&class, name);
+                    let f = texpr(TExprKind::SelfField { field: name.to_string(), wrapped }, ft, pos);
                     return self.call_value(cx, f, &ps, &r, args, pos, name);
                 }
                 let methods = self.class_methods(&class);
@@ -130,53 +137,57 @@ impl Checker<'_> {
                 );
             }
         };
-        let args = self.args(cx, &sig, args, pos, name)?;
-        Ok(texpr(TExprKind::Call { callee: Callee::SelfMethod(name.to_string()), args }, sig.ret, pos))
+        let generics = self.m.method_generics(&class, name);
+        let callee = Callee::SelfMethod(name.to_string());
+        self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 
     fn object_method(
         &self,
         cx: &mut Ctx,
         recv_t: TExpr,
-        c: &str,
         name: &str,
         args: &[Expr],
+        expected: Option<&Type>,
         pos: Span,
     ) -> Result<TExpr> {
+        let ty = recv_t.ty.clone();
+        let (c, targs) = object_parts(&ty).expect("an object");
+        let own = self.m.bindings(c, targs);
+        let generics = self.m.method_generics(c, name).map(|g| g.subst(&own));
         let sig = match self.m.find_method(c, name) {
             Some((owner, s)) => {
                 self.check_method_access(cx, &owner, name, pos)?;
-                s
+                subst_sig(&s, &own)
             }
             None if self.m.find_static(c, name).is_some() => {
                 return err(format!("`{}` is a `static fn`; call it as `{}.{}(...)`", name, c, name), pos);
             }
             // A default from one of the class's interfaces, called through that interface.
             None if let Some((iface, sig)) = self.m.default_method(c, name) => {
-                let args = self.args(cx, &sig, args, pos, name)?;
                 let dispatch = self.m.declaring_interface(&iface, name).or(Some(iface));
                 let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch };
-                return Ok(texpr(TExprKind::Call { callee, args }, sig.ret, pos));
+                let sig = subst_sig(&sig, &own);
+                return self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name);
             }
             None => {
-                if let Some(Type::Func(ps, r)) = self.func_field(c, name) {
-                    let ft = self.field_type(cx, c, name, pos)?;
+                if let Some(Type::Func(ps, r)) = self.func_field(c, name).map(|t| subst(&t, &own)) {
+                    let ft = subst(&self.field_type(cx, c, name, pos)?, &own);
                     let f = texpr(TExprKind::Field { recv: Box::new(recv_t), field: name.to_string() }, ft, pos);
                     return self.call_value(cx, f, &ps, &r, args, pos, name);
                 }
                 let methods = self.class_methods(c);
                 return unknown(
-                    format!("`{}` has no method `{}`", c, name),
+                    format!("`{}` has no method `{}`", ty, name),
                     pos,
                     name,
                     methods.iter().map(String::as_str),
                 );
             }
         };
-        let args = self.args(cx, &sig, args, pos, name)?;
         let dispatch = self.m.has_subclasses(c).then(|| self.m.dispatch_trait(c, name));
         let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch };
-        Ok(texpr(TExprKind::Call { callee, args }, sig.ret, pos))
+        self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 
     /// Type of field `name` of a class, when it holds a function.
@@ -529,6 +540,7 @@ fn builtin_methods(t: &Type) -> impl Iterator<Item = &'static str> {
 impl Checker<'_> {
     /// `x.name(...)` on a value of type parameter `p`: a method of one of its bound
     /// interfaces, called through that interface.
+    #[allow(clippy::too_many_arguments)]
     fn param_method(
         &self,
         cx: &mut Ctx,
@@ -536,6 +548,7 @@ impl Checker<'_> {
         p: &str,
         name: &str,
         args: &[Expr],
+        expected: Option<&Type>,
         pos: Span,
     ) -> Result<TExpr> {
         let ifaces = self.param_interfaces(p);
@@ -559,11 +572,11 @@ impl Checker<'_> {
             let methods = closure.iter().flat_map(|x| self.m.interfaces[x].methods.iter().map(|(n, _)| n.as_str()));
             return unknown(format!("`{}` has no method `{}`", p, name), pos, name, methods);
         };
-        let args = self.args(cx, &sig, args, pos, name)?;
+        let generics = self.m.iface_method_generics(&iface, &iargs, name);
         let dispatch = self.m.declaring_interface(&iface, name);
         let recv = texpr(TExprKind::Convert(Box::new(recv_t)), Type::Interface(iface, iargs), pos);
         let callee = Callee::Method { recv: Box::new(recv), name: name.to_string(), dispatch };
-        Ok(texpr(TExprKind::Call { callee, args }, sig.ret, pos))
+        self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 
     /// The methods of class `c`, its own and inherited ones.

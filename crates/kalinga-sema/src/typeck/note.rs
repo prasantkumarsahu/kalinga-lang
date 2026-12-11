@@ -70,6 +70,10 @@ impl Checker<'_> {
                 (_, ty) => Some(Symbol::Builtin { receiver: registry_receiver(ty), name: name.to_string() }),
             },
             TExprKind::Call { callee, .. } => self.callee_symbol(cx, callee, name),
+            // The result of a method with type parameters.
+            TExprKind::Convert(v) if matches!(v.kind, TExprKind::Call { .. }) => {
+                self.symbol_of(cx, &v.kind, name, library)
+            }
             _ => None,
         }
     }

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use kalinga_sema::tast::TBody;
-use kalinga_sema::{Bound, Signature, Type};
+use kalinga_sema::{Bound, Signature, Type, object_parts};
 use kalinga_syntax::ast::Program;
 
 use crate::{Gen, RUNTIME, fn_id, indent, jid, js_str, method_id, type_id};
@@ -353,11 +353,9 @@ impl Gen<'_> {
 
     /// The fields of the class `other` has in a generated `equals` / `compare`.
     fn root_fields(&self, owner: &str, method: &str) -> Vec<(String, Type)> {
-        let root = match self.m.classes[owner].methods.get(method).and_then(|s| s.params.first()) {
-            Some((_, Type::Class(root))) => root.clone(),
-            _ => owner.to_string(),
-        };
-        self.m.all_fields(&root).into_iter().map(|(f, t, _)| (f, t)).collect()
+        let other = self.m.classes[owner].methods.get(method).and_then(|s| s.params.first());
+        let root = other.and_then(|(_, t)| object_parts(t)).map_or(owner, |(root, _)| root);
+        self.m.all_fields(root).into_iter().map(|(f, t, _)| (f, t)).collect()
     }
 }
 

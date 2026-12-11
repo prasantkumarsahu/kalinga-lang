@@ -51,9 +51,8 @@ The rules so far:
 ## Not in 0.8
 
 These are known gaps, so code does not depend on them working in a particular way yet:
-`async` instance methods, objects shared across threads (only values
-cross threads), exceptions (use `Result`), inheritance with generic classes (and generic
-classes implementing interfaces), and type parameters on interface methods.
+`async` instance methods, objects shared across threads (only values cross threads), and
+exceptions (use `Result`).
 
 ## Versions
 

@@ -1,0 +1,7 @@
+class Box2<T: Show> {}
+
+class Dog {}
+
+class Kennel : Box2<Dog> {}
+
+fn main() {}

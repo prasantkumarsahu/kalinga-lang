@@ -219,7 +219,7 @@ impl Checker<'_> {
             Some(p) => p.clone(),
             None => return err(format!("`{}` has no base class", class), pos),
         };
-        let (owner, sig) = match self.m.find_init(&parent) {
+        let (owner, sig) = match self.m.find_super_init(&class) {
             Some(x) => x,
             None => return err(format!("base class `{}` has no `init`", parent), pos),
         };

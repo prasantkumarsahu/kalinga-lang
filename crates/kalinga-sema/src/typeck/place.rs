@@ -4,7 +4,7 @@ use kalinga_syntax::ast::*;
 use kalinga_syntax::error::{Result, Span, err};
 
 use super::{Checker, Ctx};
-use crate::model::StructOp;
+use crate::model::{StructOp, object_parts};
 use crate::suggest::unknown;
 use crate::tast::*;
 use crate::types::{Type, subst};
@@ -17,10 +17,10 @@ impl Checker<'_> {
             && self.static_owner(cx, recv).is_none()
         {
             let recv_t = self.expr(cx, recv, None)?;
-            if let Type::Class(c) = &recv_t.ty
+            if let Some((c, targs)) = object_parts(&recv_t.ty)
                 && self.m.has_subclasses(c)
             {
-                let ft = self.field_type(cx, c, f, target.pos)?;
+                let ft = subst(&self.field_type(cx, c, f, target.pos)?, &self.m.bindings(c, targs));
                 self.check_settable(cx, c, f, target.pos)?;
                 self.note_field(target.pos, &recv_t.ty, f, &ft);
                 let value = self.assign_value(cx, op, &ft, value)?;
@@ -191,18 +191,14 @@ impl Checker<'_> {
                 let base = self.place(cx, recv)?;
                 Ok(TPlace::StructField { base: Box::new(base), field: f.to_string(), ty })
             }
-            Type::Class(c) if !self.m.has_subclasses(&c) => {
-                let ty = self.field_type(cx, &c, f, pos)?;
-                self.check_settable(cx, &c, f, pos)?;
-                Ok(TPlace::ObjectField { recv: Box::new(recv_t), field: f.to_string(), ty, wrapped: false })
-            }
-            Type::Generic(c, targs) => {
-                let ty = subst(&self.field_type(cx, &c, f, pos)?, &self.m.bindings(&c, &targs));
+            Type::Class(c) | Type::Generic(c, _) if !self.m.has_subclasses(&c) => {
+                let (_, targs) = object_parts(&recv_t.ty).unwrap_or_default();
+                let ty = subst(&self.field_type(cx, &c, f, pos)?, &self.m.bindings(&c, targs));
                 self.check_settable(cx, &c, f, pos)?;
                 let wrapped = self.m.is_wrapped_field(&c, f);
                 Ok(TPlace::ObjectField { recv: Box::new(recv_t), field: f.to_string(), ty, wrapped })
             }
-            Type::Class(_) => err(
+            Type::Class(_) | Type::Generic(..) => err(
                 "cannot modify part of a field through a base-class reference; add a method to the class instead",
                 pos,
             ),

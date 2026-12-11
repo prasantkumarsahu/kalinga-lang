@@ -1,0 +1,9 @@
+interface Sink {
+    fn put<R: Show>(x: R)
+}
+
+class Log : Sink {
+    override fn put<R>(x: R) {}
+}
+
+fn main() {}

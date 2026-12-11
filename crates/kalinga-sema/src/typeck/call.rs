@@ -8,10 +8,10 @@ use kalinga_syntax::ast::*;
 use kalinga_syntax::error::{Result, Span, err};
 
 use super::{Checker, Ctx, bound_hint, texpr};
-use crate::model::{BUILTINS, Bound, Bounds, StructInfo, at_pos};
+use crate::model::{BUILTINS, Bound, Bounds, MethodGenerics, StructInfo, at_pos, call_param, object_parts};
 use crate::suggest::unknown;
 use crate::tast::*;
-use crate::types::{Signature, Type, subst, unify};
+use crate::types::{Signature, Type, mentions, subst, unify};
 
 /// A resolved generic call: the type arguments learned and the converted arguments.
 struct Inferred {
@@ -44,6 +44,7 @@ impl Checker<'_> {
             return err(format!("`{}` is not generic and takes no type arguments", name), pos);
         }
         if generic_class && !shadowed {
+            self.check_creatable(name, pos)?;
             let tparams = self.m.classes[name].tparams.clone();
             let bounds = self.m.classes[name].bounds.clone();
             let init = self.m.find_init(name).map(|(_, s)| s.params).unwrap_or_default();
@@ -334,10 +335,15 @@ impl Checker<'_> {
         Ok(Cow::Owned(out))
     }
 
-    fn class_new(&self, cx: &mut Ctx, name: &str, args: &[Expr], pos: Span) -> Result<TExpr> {
-        if self.m.classes[name].decl.is_abstract {
-            return err(format!("`{}` is abstract and cannot be created; create one of its subclasses", name), pos);
+    fn check_creatable(&self, class: &str, pos: Span) -> Result<()> {
+        if self.m.classes[class].decl.is_abstract {
+            return err(format!("`{}` is abstract and cannot be created; create one of its subclasses", class), pos);
         }
+        Ok(())
+    }
+
+    fn class_new(&self, cx: &mut Ctx, name: &str, args: &[Expr], pos: Span) -> Result<TExpr> {
+        self.check_creatable(name, pos)?;
         let params = self.m.find_init(name).map(|(_, s)| s.params).unwrap_or_default();
         let args = self.by_position(args, &params, name)?;
         if args.len() != params.len() {
@@ -444,7 +450,7 @@ impl Checker<'_> {
                 map.insert(tp.clone(), self.m.resolve(te, &cx.tparams).map_err(|e| at_pos(e, pos))?);
             }
         } else if let Some(exp) = expected {
-            unify(&sig.ret, exp, &mut map);
+            self.unify_expected(&sig.ret, exp, &mut map);
         }
         let mut checked: Vec<Option<TExpr>> = vec![None; args.len()];
         // Plain arguments first, so lambdas can then get full parameter types.
@@ -465,7 +471,7 @@ impl Checker<'_> {
                 } else {
                     self.expr(cx, a, None)?
                 };
-                unify(&sig.params[i].1, &t.ty, &mut map);
+                self.unify_value(&sig.params[i].1, &t.ty, &mut map);
                 checked[i] = Some(t);
             }
         }
@@ -484,10 +490,20 @@ impl Checker<'_> {
         }
         for tp in tparams {
             if !map.contains_key(tp) {
-                return err(
-                    format!("cannot tell what `{}` is for `{}`; write it, e.g. `{}<int>(...)`", tp, what, what),
-                    pos,
-                );
+                // A method's type parameters (see `call_param`) cannot be written in a call.
+                return match tp.strip_suffix("'") {
+                    Some(t) => err(
+                        format!(
+                            "cannot tell what `{}` is for `{}`; give the result a type, e.g. `x: [int] = ...`",
+                            t, what
+                        ),
+                        pos,
+                    ),
+                    None => err(
+                        format!("cannot tell what `{}` is for `{}`; write it, e.g. `{}<int>(...)`", tp, what, what),
+                        pos,
+                    ),
+                };
             }
         }
         let mut out = vec![];
@@ -505,11 +521,84 @@ impl Checker<'_> {
                     other => other.clone(),
                 };
                 if !self.satisfies(t, &b) {
-                    return err(format!("`{}` does not satisfy `{}: {}` for `{}`", t, tp, b, what), pos);
+                    return err(
+                        format!("`{}` does not satisfy `{}: {}` for `{}`", t, tp.trim_end_matches("'"), b, what),
+                        pos,
+                    );
                 }
             }
         }
         Ok(Inferred { targs, args: out, ret: subst(&sig.ret, &map) })
+    }
+
+    /// `unify` for a value of type `actual` used as a `pattern`: an object also as one of its
+    /// base classes or interfaces.
+    fn unify_value(&self, pattern: &Type, actual: &Type, map: &mut HashMap<String, Type>) {
+        match (pattern, actual) {
+            (Type::Optional(p), Type::Optional(a)) | (Type::Array(p), Type::Array(a)) => self.unify_value(p, a, map),
+            (Type::Optional(p), a) => self.unify_value(p, a, map),
+            (Type::Generic(c, _), Type::Class(_) | Type::Generic(..)) => {
+                let up = object_parts(actual).and_then(|(d, args)| self.m.as_ancestor(d, args, c));
+                unify(pattern, up.as_ref().unwrap_or(actual), map);
+            }
+            (Type::Interface(i, ps), _) => {
+                for (p, a) in ps.iter().zip(self.iface_args_of(actual, i).unwrap_or_default()) {
+                    unify(p, &a, map);
+                }
+            }
+            _ => unify(pattern, actual, map),
+        }
+    }
+
+    /// `unify` for a value of type `ret` where an `expected` is needed, which may be one of
+    /// its base classes or interfaces.
+    fn unify_expected(&self, ret: &Type, expected: &Type, map: &mut HashMap<String, Type>) {
+        let want = if let (Type::Optional(inner), false) = (expected, matches!(ret, Type::Optional(_))) {
+            inner
+        } else {
+            expected
+        };
+        let up = match (object_parts(ret), want) {
+            (Some((d, args)), Type::Generic(c, _)) => self.m.as_ancestor(d, args, c),
+            (Some((d, args)), Type::Interface(i, _)) => {
+                self.m.object_iface_args(d, args, i).map(|a| Type::Interface(i.clone(), a))
+            }
+            _ => None,
+        };
+        match up {
+            Some(up) => unify(&up, want, map),
+            None => unify(ret, expected, map),
+        }
+    }
+
+    /// A call to a method with signature `sig`; `generics` when the method has type
+    /// parameters of its own, which are erased in `sig`: they are learnt from the arguments
+    /// and the expected type, and the arguments and the result converted.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn method_call_to(
+        &self,
+        cx: &mut Ctx,
+        callee: Callee,
+        sig: &Signature,
+        generics: Option<MethodGenerics>,
+        args: &[Expr],
+        expected: Option<&Type>,
+        pos: Span,
+        name: &str,
+    ) -> Result<TExpr> {
+        let Some(g) = generics else {
+            let args = self.args(cx, sig, args, pos, name)?;
+            return Ok(texpr(TExprKind::Call { callee, args }, sig.ret.clone(), pos));
+        };
+        let tparams: Vec<String> = g.tparams.iter().map(|t| call_param(t)).collect();
+        let bounds: Bounds = g.bounds.iter().map(|(t, b)| (call_param(t), b.clone())).collect();
+        let inf = self.infer_call(cx, (&tparams, &bounds), &[], &g.sig, args, expected, pos, name)?;
+        let convert = |v: TExpr, to: &Type| {
+            if v.ty == *to { v } else { texpr(TExprKind::Convert(Box::new(v)), to.clone(), pos) }
+        };
+        let args = inf.args.into_iter().zip(&sig.params).map(|(a, (_, t))| convert(a, t)).collect();
+        let call = texpr(TExprKind::Call { callee, args }, sig.ret.clone(), pos);
+        Ok(convert(call, &inf.ret))
     }
 
     fn builtin(&self, cx: &mut Ctx, name: &str, args: &[Expr], pos: Span) -> Result<TExpr> {
@@ -773,23 +862,6 @@ impl Checker<'_> {
             return err(format!("method `{}` is private to `{}`", method, owner), pos);
         }
         Ok(())
-    }
-}
-
-/// Does `t` mention the type parameter `tp`?
-fn mentions(t: &Type, tp: &str) -> bool {
-    match t {
-        Type::Param(p) => p == tp,
-        Type::Array(i) | Type::Optional(i) | Type::Channel(i) | Type::Shared(i) | Type::Task(i) | Type::Async(i) => {
-            mentions(i, tp)
-        }
-        Type::Map(k, v) | Type::Result(k, v) => mentions(k, tp) || mentions(v, tp),
-        Type::Func(ps, r) => ps.iter().any(|p| mentions(p, tp)) || mentions(r, tp),
-        Type::Tuple(parts) => parts.iter().any(|p| mentions(p, tp)),
-        Type::Generic(_, args) | Type::Struct(_, args) | Type::Enum(_, args) | Type::Interface(_, args) => {
-            args.iter().any(|a| mentions(a, tp))
-        }
-        _ => false,
     }
 }
 

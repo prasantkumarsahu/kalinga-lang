@@ -61,12 +61,16 @@ impl Bound {
 pub struct ClassInfo {
     pub decl: ClassDecl,
     pub parent: Option<String>,
+    /// The type arguments of a generic base class (in terms of `tparams`).
+    pub parent_args: Vec<Type>,
     /// Interfaces listed directly after `:`.
     pub interfaces: Vec<String>,
     /// The type arguments of each generic interface in `interfaces`.
     pub interface_args: HashMap<String, Vec<Type>>,
     pub fields: Vec<(String, Type)>,
     pub methods: HashMap<String, Signature>,
+    /// Methods with their own type parameters (`fn map<R>(...)`).
+    pub generic_methods: HashMap<String, MethodGenerics>,
     /// `static fn`s: not inherited through objects, called as `Class.name(...)`.
     pub statics: HashMap<String, Signature>,
     pub private_fields: HashSet<String>,
@@ -91,6 +95,46 @@ pub struct ClassInfo {
     pub static_values: Vec<(String, StaticInfo)>,
 }
 
+/// What a method with its own type parameters was declared with. Its [`Signature`] in
+/// `methods` has those parameters erased (see [`erased_param`]), since one compiled body
+/// serves every type.
+#[derive(Debug, Clone)]
+pub struct MethodGenerics {
+    pub tparams: Vec<String>,
+    pub bounds: Bounds,
+    /// The signature for calls: the method's type parameters are named as [`call_param`]
+    /// does, so they are never confused with those of the code making the call.
+    pub sig: Signature,
+}
+
+/// The name of a method's type parameter `t` while a call to the method is checked.
+pub fn call_param(t: &str) -> String {
+    format!("{}'", t)
+}
+
+impl MethodGenerics {
+    /// The signature as written, for the method's body.
+    pub fn body_sig(&self) -> Signature {
+        let named = |t: &String| (call_param(t), Type::Param(t.clone()));
+        subst_sig(&self.sig, &self.tparams.iter().map(named).collect())
+    }
+
+    /// The signature as written, for messages: `<R: Show>(x: R) -> R`.
+    pub fn describe(&self) -> String {
+        let param = |t: &String| match self.bounds.get(t) {
+            Some(bs) => format!("{}: {}", t, bs.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(" + ")),
+            None => t.clone(),
+        };
+        let params: Vec<String> = self.tparams.iter().map(param).collect();
+        format!("<{}>{}", params.join(", "), self.body_sig().describe())
+    }
+
+    /// With the type parameters of the class or interface replaced.
+    pub fn subst(&self, map: &HashMap<String, Type>) -> MethodGenerics {
+        MethodGenerics { sig: subst_sig(&self.sig, map), ..self.clone() }
+    }
+}
+
 /// A `const` or `static var` member, used as `Type.NAME`.
 #[derive(Debug, Clone)]
 pub struct StaticInfo {
@@ -105,6 +149,8 @@ pub struct InterfaceInfo {
     pub tparams: Vec<String>,
     /// Methods declared by this interface itself.
     pub methods: Vec<(String, Signature)>,
+    /// Methods with their own type parameters (`fn map<R>(...)`).
+    pub generic_methods: HashMap<String, MethodGenerics>,
     /// Interfaces listed after `:`.
     pub supers: Vec<String>,
     /// The type arguments of each generic super-interface (in terms of `tparams`).
@@ -277,39 +323,106 @@ impl Model {
         self.ancestors(child).iter().any(|a| a == parent)
     }
 
+    /// The type parameters of `ancestor` (a base class of `class`), in terms of `class`'s
+    /// own. Empty for `class` itself, whose parameters stand for themselves.
+    pub fn ancestor_bindings(&self, class: &str, ancestor: &str) -> HashMap<String, Type> {
+        let mut map = HashMap::new();
+        let mut cur = class;
+        while cur != ancestor {
+            let info = &self.classes[cur];
+            let Some(p) = &info.parent else { break };
+            let args: Vec<Type> = info.parent_args.iter().map(|t| subst(t, &map)).collect();
+            map = self.bindings(p, &args);
+            cur = p;
+        }
+        map
+    }
+
+    /// The type of an object of class `class<args>` (`args` empty when not generic).
+    pub fn object_type(class: &str, args: Vec<Type>) -> Type {
+        if args.is_empty() { Type::Class(class.to_string()) } else { Type::Generic(class.to_string(), args) }
+    }
+
+    /// `class` with its own type parameters as arguments: the type of `self` in it.
+    pub fn self_type(&self, class: &str) -> Type {
+        Self::object_type(class, self.classes[class].tparams.iter().cloned().map(Type::Param).collect())
+    }
+
+    /// `class<args>` seen as its base class `target` (or itself), or `None` when it is not one.
+    pub fn as_ancestor(&self, class: &str, args: &[Type], target: &str) -> Option<Type> {
+        if !self.is_subclass(class, target) {
+            return None;
+        }
+        let own = self.bindings(class, args);
+        let up = self.ancestor_bindings(class, target);
+        Some(subst(&subst(&self.self_type(target), &up), &own))
+    }
+
     /// All fields with their declaring class, root fields first.
     pub fn all_fields(&self, name: &str) -> Vec<(String, Type, String)> {
         let mut out = vec![];
         for a in self.ancestors(name).iter().rev() {
+            let map = self.ancestor_bindings(name, a);
             for (f, t) in &self.classes[a].fields {
-                out.push((f.clone(), t.clone(), a.clone()));
+                out.push((f.clone(), subst(t, &map), a.clone()));
             }
         }
         out
     }
 
-    /// Most-derived definition of a method: (owner class, signature).
+    /// Most-derived definition of a method: (owner class, signature in `class`'s terms).
     pub fn find_method(&self, class: &str, method: &str) -> Option<(String, Signature)> {
         for a in self.ancestors(class) {
             if let Some(sig) = self.classes[&a].methods.get(method) {
-                return Some((a, sig.clone()));
+                let sig = subst_sig(sig, &self.ancestor_bindings(class, &a));
+                return Some((a, sig));
             }
         }
         None
     }
 
+    /// The type parameters of `class`'s method `method` itself (its own, inherited, or a
+    /// default from an interface), if it has any; in `class`'s terms.
+    pub fn method_generics(&self, class: &str, method: &str) -> Option<MethodGenerics> {
+        if let Some((owner, _)) = self.find_method(class, method) {
+            let g = self.classes[&owner].generic_methods.get(method)?;
+            return Some(g.subst(&self.ancestor_bindings(class, &owner)));
+        }
+        let (iface, _) = self.default_method(class, method)?;
+        let args = self.class_iface_args(class, &iface).unwrap_or_default();
+        self.iface_method_generics(&iface, &args, method)
+    }
+
+    /// The same for method `method` of the interface type `iface<args>`.
+    pub fn iface_method_generics(&self, iface: &str, args: &[Type], method: &str) -> Option<MethodGenerics> {
+        let d = self.declaring_interface(iface, method)?;
+        let g = self.interfaces[&d].generic_methods.get(method)?;
+        let dargs = self.iface_args(iface, args, &d)?;
+        Some(g.subst(&self.iface_bindings(&d, &dargs)))
+    }
+
     /// Nearest strictly-above definition, used by `super.m()`.
     pub fn find_super_method(&self, class: &str, method: &str) -> Option<(String, Signature)> {
-        self.classes[class].parent.as_ref().and_then(|p| self.find_method(p, method))
+        let parent = self.classes[class].parent.as_ref()?;
+        let (owner, sig) = self.find_method(parent, method)?;
+        Some((owner, subst_sig(&sig, &self.ancestor_bindings(class, parent))))
     }
 
     pub fn find_init(&self, class: &str) -> Option<(String, Signature)> {
         for a in self.ancestors(class) {
             if let Some(sig) = &self.classes[&a].init {
-                return Some((a, sig.clone()));
+                let sig = subst_sig(sig, &self.ancestor_bindings(class, &a));
+                return Some((a, sig));
             }
         }
         None
+    }
+
+    /// The `init` that `super(...)` in `class`'s `init` runs.
+    pub fn find_super_init(&self, class: &str) -> Option<(String, Signature)> {
+        let parent = self.classes[class].parent.as_ref()?;
+        let (owner, sig) = self.find_init(parent)?;
+        Some((owner, subst_sig(&sig, &self.ancestor_bindings(class, parent))))
     }
 
     /// Every method name visible on a class, mapped to its most-derived owner.
@@ -317,11 +430,13 @@ impl Model {
         let mut seen = HashSet::new();
         let mut out = vec![];
         for a in self.ancestors(class) {
+            let map = self.ancestor_bindings(class, &a);
             let mut names: Vec<&String> = self.classes[&a].methods.keys().collect();
             names.sort();
             for mname in names {
                 if seen.insert(mname.clone()) {
-                    out.push((mname.clone(), a.clone(), self.classes[&a].methods[mname].clone()));
+                    let sig = subst_sig(&self.classes[&a].methods[mname], &map);
+                    out.push((mname.clone(), a.clone(), sig));
                 }
             }
         }
@@ -446,18 +561,28 @@ impl Model {
         })
     }
 
-    /// The type arguments with which `class` (or an ancestor) implements `target`.
+    /// The type arguments with which `class` (or an ancestor) implements `target`, in terms
+    /// of `class`'s type parameters.
     pub fn class_iface_args(&self, class: &str, target: &str) -> Option<Vec<Type>> {
         for a in self.ancestors(class) {
             let info = &self.classes[&a];
+            let map = self.ancestor_bindings(class, &a);
             for i in &info.interfaces {
-                let args = info.interface_args.get(i).cloned().unwrap_or_default();
+                let args: Vec<Type> =
+                    info.interface_args.get(i).into_iter().flatten().map(|t| subst(t, &map)).collect();
                 if let Some(found) = self.iface_args(i, &args, target) {
                     return Some(found);
                 }
             }
         }
         None
+    }
+
+    /// The type arguments with which the object type `class<args>` is a `target`.
+    pub fn object_iface_args(&self, class: &str, args: &[Type], target: &str) -> Option<Vec<Type>> {
+        let map = self.bindings(class, args);
+        let found = self.class_iface_args(class, target)?;
+        Some(found.iter().map(|t| subst(t, &map)).collect())
     }
 
     /// The interface (this one or a super-interface) that declares `method`.
@@ -513,9 +638,11 @@ impl Model {
     }
 
     /// Fields of a generic class whose type is a bare type parameter are stored as
-    /// `Option<T>` (there is no default value for an unknown type).
+    /// `Option<T>` (there is no default value for an unknown type), also in subclasses that
+    /// say what `T` is.
     pub fn is_wrapped_field(&self, class: &str, field: &str) -> bool {
-        self.classes.get(class).is_some_and(|c| c.fields.iter().any(|(n, t)| n == field && matches!(t, Type::Param(_))))
+        let wrapped = |c: &ClassInfo| c.fields.iter().any(|(n, t)| n == field && matches!(t, Type::Param(_)));
+        self.classes.contains_key(class) && self.ancestors(class).iter().any(|a| wrapped(&self.classes[a]))
     }
 
     /// Maps a generic class's type parameters to concrete arguments.
@@ -565,7 +692,10 @@ impl Model {
 
     /// The signature of the method the built-in interface `b` gives class `c`.
     pub fn capability_signature(&self, c: &str, b: &Bound) -> Signature {
-        let other = || vec![("other".to_string(), Type::Class(self.capability_root(c, b).unwrap_or(c.to_string())))];
+        let other = || {
+            let root = self.capability_root(c, b).unwrap_or(c.to_string());
+            vec![("other".to_string(), subst(&self.self_type(&root), &self.ancestor_bindings(c, &root)))]
+        };
         match b {
             Bound::Show => Signature { params: vec![], ret: Type::Str },
             Bound::Eq => Signature { params: other(), ret: Type::Bool },
@@ -579,7 +709,7 @@ impl Model {
     pub fn comparable_with(&self, t: &Type, param: &dyn Fn(&str) -> bool) -> bool {
         let cmp = |t: &Type| self.comparable_with(t, param);
         match t {
-            Type::Class(c) => self.class_has(c, &Bound::Eq),
+            Type::Class(c) | Type::Generic(c, _) => self.class_has(c, &Bound::Eq),
             Type::Array(i) | Type::Optional(i) => cmp(i),
             Type::Map(k, v) => self.is_plain_with(k, param) && cmp(v),
             Type::Tuple(parts) => parts.iter().all(cmp),
@@ -598,7 +728,7 @@ impl Model {
     pub fn ordered_with(&self, t: &Type, param: &dyn Fn(&str) -> bool) -> bool {
         match t {
             Type::Int | Type::Float | Type::Str | Type::Bool => true,
-            Type::Class(c) => self.class_has(c, &Bound::Ord),
+            Type::Class(c) | Type::Generic(c, _) => self.class_has(c, &Bound::Ord),
             Type::Struct(st, _) => self.struct_has(st, &Bound::Ord),
             Type::Param(p) => param(p),
             _ => false,
@@ -610,7 +740,7 @@ impl Model {
     pub fn showable_with(&self, t: &Type, param: &dyn Fn(&str) -> bool) -> bool {
         let show = |t: &Type| self.showable_with(t, param);
         match t {
-            Type::Class(c) => self.class_has(c, &Bound::Show),
+            Type::Class(c) | Type::Generic(c, _) => self.class_has(c, &Bound::Show),
             Type::Array(i) | Type::Optional(i) => show(i),
             Type::Map(k, v) => self.is_plain_with(k, param) && show(v),
             Type::Tuple(parts) => parts.iter().all(show),
@@ -642,7 +772,7 @@ impl Model {
                 let map = self.struct_bindings(st, args);
                 self.structs[st].fields.iter().any(|(_, ft)| self.reaches_class(&subst(ft, &map), c, seen))
             }
-            Type::Class(d) => {
+            Type::Class(d) | Type::Generic(d, _) => {
                 // A `d` field can hold a `c` when `c` is `d` or derives from it, and the reverse.
                 if self.is_subclass(c, d) || self.is_subclass(d, c) {
                     return true;
@@ -786,8 +916,14 @@ impl Model {
             (Type::Optional(a), Type::Optional(b)) => self.assignable(a, b),
             (Type::Result(a, ea), Type::Result(b, eb)) => ea == eb && self.assignable(a, b),
             (f, Type::Optional(inner)) => self.assignable(f, inner),
-            (Type::Class(d), Type::Class(c)) => self.is_subclass(d, c),
-            (Type::Class(d), Type::Interface(i, args)) => self.class_iface_args(d, i).as_deref() == Some(args),
+            (Type::Class(_) | Type::Generic(..), Type::Class(c) | Type::Generic(c, _)) => {
+                let (d, dargs) = object_parts(from).unwrap_or_default();
+                self.as_ancestor(d, dargs, c).as_ref() == Some(to)
+            }
+            (Type::Class(_) | Type::Generic(..), Type::Interface(i, args)) => {
+                let (d, dargs) = object_parts(from).unwrap_or_default();
+                self.object_iface_args(d, dargs, i).as_deref() == Some(args)
+            }
             (Type::Interface(a, aa), Type::Interface(b, ba)) => self.iface_args(a, aa, b).as_deref() == Some(ba),
             (Type::Array(a), Type::Array(b)) => self.assignable(a, b),
             (Type::Map(ka, va), Type::Map(kb, vb)) => ka == kb && self.assignable(va, vb),
@@ -805,6 +941,15 @@ pub fn at_pos(mut e: kalinga_syntax::error::Diagnostic, pos: Span) -> kalinga_sy
         e.span = pos;
     }
     e
+}
+
+/// The class and type arguments of an object type.
+pub fn object_parts(t: &Type) -> Option<(&str, &[Type])> {
+    match t {
+        Type::Class(c) => Some((c, &[])),
+        Type::Generic(c, args) => Some((c, args)),
+        _ => None,
+    }
 }
 
 pub fn class_trait(class: &str) -> String {

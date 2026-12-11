@@ -80,7 +80,7 @@ impl Checker<'_> {
             // `Tree.Node(...)` and `Tree.Leaf` see the expected type, for generic enums.
             ExprKind::MethodCall(recv, name, args) => match self.type_receiver(cx, recv) {
                 Some(t) if name != PROBE => self.variant_value(cx, &t, name, Some(args), expected, pos),
-                _ => self.method_call(cx, recv, name, args, pos),
+                _ => self.method_call(cx, recv, name, args, expected, pos),
             },
             ExprKind::Field(recv, f) => match self.type_receiver(cx, recv) {
                 Some(t) if f != PROBE => self.variant_value(cx, &t, f, None, expected, pos),
@@ -113,7 +113,7 @@ impl Checker<'_> {
                 lit(TExprKind::Slice { base: Box::new(base), from, to }, ty)
             }
             ExprKind::SuperInit(_) => err("`super(...)` must be its own statement inside `init`", pos),
-            ExprKind::SuperCall(name, args) => self.super_call(cx, name, args, pos),
+            ExprKind::SuperCall(name, args) => self.super_call(cx, name, args, expected, pos),
         }
     }
 
@@ -459,7 +459,7 @@ impl Checker<'_> {
         let v = self.expr(cx, value, None)?;
         let via = match &v.ty {
             Type::Class(c) if c == target => Cast::Same,
-            Type::Class(c) if self.m.is_subclass(target, c) => {
+            Type::Class(c) | Type::Generic(c, _) if self.m.as_ancestor(target, &[], c).as_ref() == Some(&v.ty) => {
                 self.cast_targets.borrow_mut().insert(target.to_string());
                 let root = self.m.ancestors(c).last().cloned().unwrap_or_else(|| c.clone());
                 Cast::Hook(class_trait(&root))
@@ -468,7 +468,7 @@ impl Checker<'_> {
                 self.cast_targets.borrow_mut().insert(target.to_string());
                 Cast::Hook(i.clone())
             }
-            Type::Class(_) | Type::Interface(..) => {
+            Type::Class(_) | Type::Generic(..) | Type::Interface(..) => {
                 return err(format!("a `{}` can never be a `{}`, so this check would always fail", v.ty, target), pos);
             }
             other => return err(format!("`as`/`is` work on objects, not on `{}`", other), pos),
@@ -554,7 +554,7 @@ impl Checker<'_> {
         Ok(texpr(TExprKind::SelfField { field: f.to_string(), wrapped }, ty, pos))
     }
 
-    fn super_call(&self, cx: &mut Ctx, name: &str, args: &[Expr], pos: Span) -> Result<TExpr> {
+    fn super_call(&self, cx: &mut Ctx, name: &str, args: &[Expr], expected: Option<&Type>, pos: Span) -> Result<TExpr> {
         let class = self.self_class(cx, pos)?;
         let Some((owner, sig)) = self.m.find_super_method(&class, name) else {
             return err(format!("no base class of `{}` has a method `{}`", class, name), pos);
@@ -563,9 +563,11 @@ impl Checker<'_> {
         if self.m.classes[&owner].abstract_methods.contains(name) {
             return err(format!("`{}.{}` is abstract and has no body to call", owner, name), pos);
         }
-        let args = self.args(cx, &sig, args, pos, name)?;
+        let parent = self.m.classes[&class].parent.as_deref().unwrap_or_default();
+        let up = self.m.ancestor_bindings(&class, parent);
+        let generics = self.m.method_generics(parent, name).map(|g| g.subst(&up));
         let callee = Callee::SuperMethod { owner, name: name.to_string() };
-        Ok(texpr(TExprKind::Call { callee, args }, sig.ret, pos))
+        self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 }
 

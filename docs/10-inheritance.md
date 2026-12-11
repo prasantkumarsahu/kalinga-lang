@@ -367,6 +367,8 @@ C>B>A
   same name as an inherited one.
 - Overrides need `override fn` and the same signature.
 - `super(...)` is required in `init` when the base has an `init`.
+- A generic base class is written with its type arguments: `class Numbers : Shelf<int>`
+  (see [Generics](13-generics.md#inheritance-and-interfaces)).
 - Inheritance cycles (`A : B` and `B : A`) are errors.
 - `abstract class` cannot be created; its `abstract fn`s must be implemented by subclasses.
 - `x is C` tests the real class; `x as C` converts to `C?`.

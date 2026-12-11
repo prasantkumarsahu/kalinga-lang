@@ -312,10 +312,12 @@ impl<'a> Resolver<'a> {
         }
         self.base_args(&mut i.base_args, &i.tparams)?;
         for m in &mut i.methods {
+            let tps: Vec<String> = i.tparams.iter().chain(&m.tparams).cloned().collect();
+            self.bounds(&mut m.bounds, &tps)?;
             for p in &mut m.params {
-                self.ty(&mut p.ty, &i.tparams)?;
+                self.ty(&mut p.ty, &tps)?;
             }
-            self.ty(&mut m.ret, &i.tparams)?;
+            self.ty(&mut m.ret, &tps)?;
             if let Some(body) = &mut m.body {
                 let mut sc = Scope(vec![HashSet::new()]);
                 for p in &m.params {

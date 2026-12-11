@@ -13,8 +13,11 @@ mod expr;
 mod items;
 mod stmt;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use kalinga_sema::tast::TypedProgram;
-use kalinga_sema::{Model, Signature, Type, class_trait};
+use kalinga_sema::{Model, Signature, Type, class_trait, erased_bounds, object_parts};
 use kalinga_syntax::ast::Program;
 
 /// What to generate.
@@ -27,7 +30,7 @@ pub struct Target<'a> {
 
 /// The Rust source of a checked program.
 pub fn generate(prog: &Program, model: &Model, typed: &TypedProgram, target: &Target) -> String {
-    Gen { m: model, t: typed, tests: target.tests, files: target.files }.program(prog)
+    Gen { m: model, t: typed, tests: target.tests, files: target.files, params: RefCell::default() }.program(prog)
 }
 
 struct Gen<'a> {
@@ -35,9 +38,21 @@ struct Gen<'a> {
     t: &'a TypedProgram,
     tests: bool,
     files: &'a [String],
+    /// The Rust types that type parameters stand for in the code being written, when they
+    /// are not Rust type parameters themselves: a generic base class's in the code its
+    /// subclasses get, and a method's own.
+    params: RefCell<HashMap<String, String>>,
 }
 
 impl Gen<'_> {
+    /// Writes code in which type parameters stand for the Rust types in `params`.
+    fn with_params<T>(&self, params: HashMap<String, String>, write: impl FnOnce() -> T) -> T {
+        let outer = self.params.replace(params);
+        let out = write();
+        self.params.replace(outer);
+        out
+    }
+
     /// `file:line` of a position, for messages.
     fn place_of(&self, pos: kalinga_syntax::error::Span) -> String {
         let file = self.files.get(pos.file as usize).map_or("?", String::as_str);
@@ -94,9 +109,15 @@ impl Gen<'_> {
             Type::Shared(t) => format!("__Shared<{}>", self.rty(t)),
             Type::Task(t) => format!("__Task<{}>", self.rty(t)),
             Type::Async(t) => format!("__Async<{}>", self.rty(t)),
-            Type::Class(c) if self.m.has_subclasses(c) => format!("Rc<RefCell<dyn {}>>", class_trait(c)),
-            Type::Class(c) => format!("Rc<RefCell<{}>>", c),
-            Type::Interface(i, args) => format!("Rc<RefCell<dyn {}>>", self.iface_path(i, args)),
+            Type::Class(c) | Type::Generic(c, _) => {
+                let args = object_parts(t).unwrap_or_default().1;
+                if self.m.has_subclasses(c) {
+                    format!("Rc<RefCell<dyn {}>>", self.path(&class_trait(c), args))
+                } else {
+                    format!("Rc<RefCell<{}>>", self.path(c, args))
+                }
+            }
+            Type::Interface(i, args) => format!("Rc<RefCell<dyn {}>>", self.path(i, args)),
             Type::Extern(e) => e.clone(),
             Type::Enum(e, args) if args.is_empty() => e.clone(),
             Type::Enum(e, args) => format!("{}<{}>", e, self.rtys(args)),
@@ -106,8 +127,8 @@ impl Gen<'_> {
             Type::Func(ps, r) => format!("Rc<dyn Fn({}) -> {}>", self.rtys(ps), self.rty(r)),
             Type::Tuple(parts) => format!("({})", self.rtys(parts)),
             Type::Unknown => "_".into(),
-            Type::Param(n) => n.clone(),
-            Type::Generic(n, args) => format!("Rc<RefCell<{}<{}>>>", n, self.rtys(args)),
+            Type::Param(_) if erased_bounds(t).is_some() => "__Any".into(),
+            Type::Param(n) => self.params.borrow().get(n).unwrap_or(n).clone(),
         }
     }
 
@@ -115,12 +136,12 @@ impl Gen<'_> {
         ts.iter().map(|t| self.rty(t)).collect::<Vec<_>>().join(", ")
     }
 
-    /// `::<A, B>` for explicit type arguments (empty when there are none).
-    /// An interface as a Rust trait path: `Store<i64>`.
-    fn iface_path(&self, iface: &str, args: &[Type]) -> String {
-        if args.is_empty() { iface.to_string() } else { format!("{}<{}>", iface, self.rtys(args)) }
+    /// A class's, class trait's or interface's name with its type arguments: `Store<i64>`.
+    fn path(&self, name: &str, args: &[Type]) -> String {
+        if args.is_empty() { name.to_string() } else { format!("{}<{}>", name, self.rtys(args)) }
     }
 
+    /// `::<A, B>` for explicit type arguments (empty when there are none).
     fn turbofish(&self, types: &[Type]) -> String {
         if types.is_empty() { String::new() } else { format!("::<{}>", self.rtys(types)) }
     }
@@ -152,14 +173,47 @@ impl Gen<'_> {
         if from == to {
             return code;
         }
+        // Into and out of the box for a method's type parameters.
+        if let Some(bounds) = erased_bounds(to) {
+            let t = self.rty(from);
+            let with = |b| match b {
+                's' => format!(".with_show::<{}>()", t),
+                'e' => format!(".with_eq::<{}>()", t),
+                _ => format!(".with_ord::<{}>()", t),
+            };
+            return format!("__Any::of::<{}>({}){}", t, code, bounds.chars().map(with).collect::<String>());
+        }
+        if erased_bounds(from).is_some() {
+            return format!("({}).get::<{}>()", code, self.rty(to));
+        }
         match (from, to) {
             (Type::NoneLit, Type::Optional(_)) => "None".into(),
+            (Type::Result(a, e), Type::Result(b, f)) if e != f => {
+                let ok = self.convert("__v".into(), a, b);
+                format!("({}).map(|__v| {}).map_err(|__v| {})", code, ok, self.convert("__v".into(), e, f))
+            }
+            (Type::Func(ps, r), Type::Func(qs, s)) => {
+                let params: Vec<String> =
+                    qs.iter().enumerate().map(|(i, q)| format!("__x{}: {}", i, self.rty(q))).collect();
+                let args: Vec<String> =
+                    qs.iter().zip(ps).enumerate().map(|(i, (q, p))| self.convert(format!("__x{}", i), q, p)).collect();
+                format!(
+                    "{{ let __g = {}; let __f: {} = Rc::new(move |{}| {}); __f }}",
+                    code,
+                    self.rty(to),
+                    params.join(", "),
+                    self.convert(format!("__g({})", args.join(", ")), r, s)
+                )
+            }
             (Type::Result(a, _), Type::Result(b, _)) | (Type::Optional(a), Type::Optional(b)) => {
                 format!("({}).map(|__v| {})", code, self.convert("__v".into(), a, b))
             }
             (f, Type::Optional(inner)) => format!("Some({})", self.convert(code, f, inner)),
             (Type::Param(_), Type::Interface(i, _)) => format!("({}).__to_{}()", code, i),
-            (Type::Class(_) | Type::Interface(..), Type::Class(_) | Type::Interface(..)) => {
+            (
+                Type::Class(_) | Type::Generic(..) | Type::Interface(..),
+                Type::Class(_) | Type::Generic(..) | Type::Interface(..),
+            ) => {
                 format!("({} as {})", code, self.rty(to))
             }
             (Type::Map(_, a), Type::Map(_, b)) => format!(
@@ -197,6 +251,7 @@ use std::rc::Rc;
 const RUNTIME: &str = concat!(
     include_str!("../runtime/show.rs"),
     include_str!("../runtime/compare.rs"),
+    include_str!("../runtime/any.rs"),
     include_str!("../runtime/collections.rs"),
     include_str!("../runtime/random.rs"),
     include_str!("../runtime/threads.rs"),
@@ -217,6 +272,7 @@ mod runtime {
 
     include!("../runtime/show.rs");
     include!("../runtime/compare.rs");
+    include!("../runtime/any.rs");
     include!("../runtime/collections.rs");
     include!("../runtime/random.rs");
     include!("../runtime/threads.rs");

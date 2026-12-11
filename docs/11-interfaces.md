@@ -321,6 +321,9 @@ milk;eggs;
 - `Cache<T> : Store<T>` passes its own `T` on; a `Notes` is a `Cache<str>` and so also a
   `Store<str>`.
 - A `Store<int>` and a `Store<str>` are different types.
+- A generic class can implement one for its own `T` (`class Shelf<T> : Store<T>`), and an
+  interface's methods can have their own type parameters (`fn map<R>(f: fn(T) -> R) -> [R]`):
+  see [Generics](13-generics.md#inheritance-and-interfaces).
 - Bounds can name a generic interface: `fn bump<S: Store<int>>(s: S)`.
 
 ## Default methods
@@ -384,8 +387,6 @@ Meow from Tom
 ## Limits in this version
 
 - Interfaces contain only methods: no fields.
-- Generic classes cannot implement interfaces, and interface methods cannot have their
-  own type parameters.
 - Two interfaces listed by one class should not declare methods with the same name.
 
 ---

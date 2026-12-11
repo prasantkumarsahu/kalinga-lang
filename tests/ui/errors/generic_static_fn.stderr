@@ -1,0 +1,3 @@
+tests/ui/errors/generic_static_fn.kl:2:12: error: generic classes cannot have `static fn`s (yet)
+2 |     static fn make() -> int {
+  |            ^^
