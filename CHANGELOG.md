@@ -21,6 +21,9 @@
 - **Methods with type parameters**, in classes and interfaces:
   `fn map<R>(f: fn(T) -> R) -> [R]`. See
   [Generics](docs/13-generics.md#methods-with-type-parameters).
+- **Async methods**: `async fn` in classes, structs and interfaces, not just `static async fn`.
+  They can be abstract and overridden, and an interface can give one a body. See
+  [Async](docs/21-async.md#async-methods).
 - The type arguments of a call are also learnt from an object's base classes and
   interfaces: a `Numbers` given to `fn dump<T>(s: Store<T>)` says that `T` is `int`.
 - `.` on an optional is an error that suggests `?.`.
@@ -30,6 +33,7 @@
 
 ### Editor
 - Completion after `?.`, and a `matcht` snippet for matching a tuple.
+- Completion offers `async fn` in classes and structs, and hover shows `async` methods.
 
 ## 0.7.2
 

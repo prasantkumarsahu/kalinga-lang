@@ -166,6 +166,9 @@ impl Checker<'_> {
         }
         if matches!(recv.kind, ExprKind::SelfRef) {
             if let Some(st) = cx.strukt.clone() {
+                if cx.is_async {
+                    return err("an `async fn` of a struct works on a copy of it, so it cannot change `self`", pos);
+                }
                 if !cx.self_mut {
                     return err("this method changes `self`; declare it `mut fn`", pos);
                 }

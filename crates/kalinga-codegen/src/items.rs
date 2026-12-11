@@ -7,7 +7,7 @@ use kalinga_sema::tast::TBody;
 use kalinga_sema::{Bound, Bounds, MethodGenerics, Signature, Type, class_trait, object_parts, subst, subst_sig};
 use kalinga_syntax::ast::Program;
 
-use crate::{Gen, HEADER, RUNTIME, clone_if, fn_id, rid};
+use crate::{Gen, HEADER, Me, RUNTIME, clone_if, fn_id, rid};
 
 impl Gen<'_> {
     pub(crate) fn program(&self, prog: &Program) -> String {
@@ -72,6 +72,18 @@ impl Gen<'_> {
         } else {
             body
         }
+    }
+
+    /// The body of a method on a value. The job of an `async fn` has its own hold on `self`:
+    /// `me` is how, and `get` the Rust for it.
+    fn self_body(&self, b: &TBody, me: Me, get: &str) -> String {
+        if !b.is_async {
+            return self.body(b, 2);
+        }
+        let outer = self.me.replace(me);
+        let body = self.body(b, 2);
+        self.me.set(outer);
+        format!("        let __me = {};\n{}", get, body)
     }
 
     /// The analysed file's `test fn`s, and a `main` that runs each and reports.
@@ -143,13 +155,18 @@ impl Gen<'_> {
             // A default body is the trait's default method.
             match self.t.iface_methods.get(&(iname.to_string(), mname.clone())) {
                 Some(b) => {
-                    let body = self.with_params(erased(info.generic_methods.get(mname)), || self.body(b, 2));
+                    let get = format!("self.__me_{}()", iname);
+                    let erased = erased(info.generic_methods.get(mname));
+                    let body = self.with_params(erased, || self.self_body(b, Me::Object, &get));
                     let _ = writeln!(out, "{} {{\n{}    }}", head, body);
                 }
                 None => {
                     let _ = writeln!(out, "{};", head);
                 }
             }
+        }
+        if self.has_async_default(iname) {
+            let _ = writeln!(out, "    fn __me_{}(&self) -> {};", iname, self.iface_object(iname, &info.tparams));
         }
         let targets = self.m.class_order.iter().filter(|c| self.m.all_interfaces(c).contains(&iname.to_string()));
         for target in targets.filter(|c| self.is_cast_target(c)) {
@@ -162,6 +179,18 @@ impl Gen<'_> {
         }
         out.push_str("}\n");
         self.has_trait(out, iname);
+    }
+
+    /// Does interface `iname` have an `async fn` with a body? Its job needs the object, so
+    /// the interface's trait has a method that gives it.
+    fn has_async_default(&self, iname: &str) -> bool {
+        self.t.iface_methods.iter().any(|((i, _), b)| i == iname && b.is_async)
+    }
+
+    /// `Rc<RefCell<dyn I<..>>>`, for type arguments that are type parameters.
+    fn iface_object(&self, iname: &str, tparams: &[String]) -> String {
+        let args = tparams.iter().map(|t| Type::Param(t.clone())).collect();
+        self.rty(&Type::Interface(iname.to_string(), args))
     }
 
     /// `trait __Has_I`: what a type parameter bound to interface `I` needs. Every type that
@@ -322,7 +351,7 @@ impl Gen<'_> {
             else {
                 continue;
             };
-            let body = self.body(b, 2);
+            let body = if m.is_static { self.body(b, 2) } else { self.self_body(b, Me::Copy, "self.clone()") };
             if m.is_static {
                 let _ = writeln!(
                     out,
@@ -511,7 +540,9 @@ impl Gen<'_> {
         let mut params = self.inherited_params(cname, a);
         params.extend(erased(info.generic_methods.get(mname)));
         match self.t.methods.get(&(a.to_string(), mname.to_string())) {
-            Some(Some(b)) => self.with_params(params, || self.body(b, 2)),
+            Some(Some(b)) => {
+                self.with_params(params, || self.self_body(b, Me::Object, "self.__self.upgrade().unwrap()"))
+            }
             _ => "        unreachable!(\"abstract method\")\n".to_string(),
         }
     }
@@ -554,6 +585,7 @@ impl Gen<'_> {
     /// or one of its bases.
     fn needs_self_ptr(&self, class: &str) -> bool {
         self.m.ancestors(class).iter().any(|a| self.t.self_values.contains(a) || self.is_cast_target(a))
+            || self.m.all_interfaces(class).iter().any(|i| self.has_async_default(i))
     }
 
     /// Classes sharing `root` as their topmost base class (including `root`).
@@ -874,6 +906,14 @@ impl Gen<'_> {
                 self.m.interfaces[&iname].methods.iter().filter(|(m, _)| self.m.find_method(cname, m).is_some());
             for (mname, sig) in defined {
                 forward(out, mname, &subst_sig(sig, &map));
+            }
+            if self.has_async_default(&iname) {
+                let object = self.rty(&Type::Interface(iname.clone(), args.clone()));
+                let _ = writeln!(
+                    out,
+                    "    fn __me_{}(&self) -> {} {{ self.__self.upgrade().unwrap() as {} }}",
+                    iname, object, object
+                );
             }
             for target in
                 ancestors.iter().filter(|t| self.m.all_interfaces(t).contains(&iname) && self.is_cast_target(t))

@@ -184,6 +184,7 @@ impl EnumInfo {
 pub struct StructMethod {
     pub sig: Signature,
     pub is_mut: bool,
+    /// A `static async fn`. (An `async fn` on a value has `Async<T>` as its `sig.ret`.)
     pub is_async: bool,
     pub is_static: bool,
     pub is_private: bool,

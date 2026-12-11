@@ -560,6 +560,7 @@ impl Checker<'_> {
             return err(format!("no base class of `{}` has a method `{}`", class, name), pos);
         };
         self.check_method_access(cx, &owner, name, pos)?;
+        self.check_started(cx, &owner, name, pos)?;
         if self.m.classes[&owner].abstract_methods.contains(name) {
             return err(format!("`{}.{}` is abstract and has no body to call", owner, name), pos);
         }

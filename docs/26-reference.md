@@ -149,9 +149,9 @@ import "PACKAGE[/FILE]" [as ALIAS]                   a utkal package; ALIAS.Name
     static var NAME: TYPE = EXPR                     one variable for the class, Class.NAME
     init(PARAM, ...) { ... }                         at most one
     [private] [static] fn NAME(PARAM, ...) [-> TYPE] { ... }
-    [private] static async fn NAME(PARAM, ...) [-> TYPE] { ... }
-    [private] override fn NAME(PARAM, ...) [-> TYPE] { ... }   from a base class or interface
-    abstract fn NAME(PARAM, ...) [-> TYPE]           abstract classes only
+    [private] [static] async fn NAME(PARAM, ...) [-> TYPE] { ... }   calling it gives Async<TYPE>
+    [private] override [async] fn NAME(PARAM, ...) [-> TYPE] { ... }   from a base class or interface
+    abstract [async] fn NAME(PARAM, ...) [-> TYPE]   abstract classes only
     override fn as_str() -> str { ... }              with Show (else generated from fields)
     override fn equals(other: C) -> bool { ... }     with Eq or Ord (else generated)
     override fn compare(other: C) -> int { ... }     with Ord (else generated)
@@ -163,6 +163,7 @@ struct NAME[<T, ...>] [: Show | Eq | Ord, ...] {      only these built-in interf
     static var NAME: TYPE = EXPR                     one variable for the struct, Struct.NAME
     [private] [static] fn NAME(PARAM, ...) [-> TYPE] { ... }
     [private] mut fn NAME(PARAM, ...) [-> TYPE] { ... }     may change `self`
+    [private] [static] async fn NAME(PARAM, ...) [-> TYPE] { ... }
     op OPERATOR(PARAM) -> TYPE { ... }               + - * / %; `op -()` is unary minus
     override fn as_str / equals / compare            as for classes
 }
@@ -292,7 +293,7 @@ member      = field
             | static
             | { modifier } "fn" IDENT [ tparams ] params [ "->" type ] ( block | (* abstract *) ) ;
 modifier    = "private" | "private" "(" "set" ")" | "static" | "abstract" | "override" | "async" ;
-interface   = "interface" IDENT [ tparams ] [ ":" base_ref { "," base_ref } ] "{" { "fn" IDENT [ tparams ] params [ "->" type ] [ block ] } "}" ;
+interface   = "interface" IDENT [ tparams ] [ ":" base_ref { "," base_ref } ] "{" { [ "async" ] "fn" IDENT [ tparams ] params [ "->" type ] [ block ] } "}" ;
 enum        = "enum" IDENT [ tparams ] "{" variant { [ "," ] variant } "}" ;
 variant     = IDENT [ params ] ;
 type        = base [ "?" ] ;
@@ -340,9 +341,9 @@ value_block = "{" { statement } expr "}" ;
 ## Not yet supported
 
 `static` members of generic classes, type parameters on `static fn`s and struct methods,
-operators on classes, mutable global variables (use a `static var` member), `async`
-instance methods, `await` inside lambdas, sharing objects between threads, a package
-registry, exceptions (`try`/`catch`; use `Result`), `Show` / `Eq` / `Ord` on generic structs,
+operators on classes, mutable global variables (use a `static var` member), `await` inside
+lambdas, sharing objects between threads, a package registry, exceptions (`try`/`catch`;
+use `Result`), `Show` / `Eq` / `Ord` on generic structs,
 `Show` / `Eq` / `Ord` as value types (`[Show]`; use a bound `<T: Show>`), attributes other
 than `#[deprecated]`.
 

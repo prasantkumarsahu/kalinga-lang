@@ -133,6 +133,8 @@ pub struct MethodSig {
     pub bounds: Vec<BoundDecl>,
     pub params: Vec<Param>,
     pub ret: TypeExpr,
+    /// `async fn`: calling it gives an `Async<T>` to `await`.
+    pub is_async: bool,
     /// A default body: classes implementing the interface get it unless they override it.
     pub body: Option<Vec<Stmt>>,
     pub pos: Span,

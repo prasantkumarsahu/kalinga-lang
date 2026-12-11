@@ -13,7 +13,7 @@ mod expr;
 mod items;
 mod stmt;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use kalinga_sema::tast::TypedProgram;
@@ -30,7 +30,15 @@ pub struct Target<'a> {
 
 /// The Rust source of a checked program.
 pub fn generate(prog: &Program, model: &Model, typed: &TypedProgram, target: &Target) -> String {
-    Gen { m: model, t: typed, tests: target.tests, files: target.files, params: RefCell::default() }.program(prog)
+    Gen {
+        m: model,
+        t: typed,
+        tests: target.tests,
+        files: target.files,
+        params: RefCell::default(),
+        me: Cell::new(Me::Borrowed),
+    }
+    .program(prog)
 }
 
 struct Gen<'a> {
@@ -42,6 +50,20 @@ struct Gen<'a> {
     /// are not Rust type parameters themselves: a generic base class's in the code its
     /// subclasses get, and a method's own.
     params: RefCell<HashMap<String, String>>,
+    /// What `self` is in the code being written.
+    me: Cell<Me>,
+}
+
+/// What `self` is in a method's body.
+#[derive(Clone, Copy, PartialEq)]
+enum Me {
+    /// `&mut self` (or `&self`).
+    Borrowed,
+    /// The `Rc<RefCell<..>>` named `__me`: in an `async fn` of a class, whose job outlives
+    /// the call and must not keep the object borrowed while it waits.
+    Object,
+    /// The copy named `__me`: in an `async fn` of a struct.
+    Copy,
 }
 
 impl Gen<'_> {
@@ -226,6 +248,10 @@ impl Gen<'_> {
                 let parts: Vec<String> =
                     names.iter().zip(a.iter().zip(b)).map(|(n, (x, y))| self.convert(n.clone(), x, y)).collect();
                 format!("{{ let ({}) = {}; ({}) }}", names.join(", "), code, parts.join(", "))
+            }
+            (Type::Async(a), Type::Async(b)) => {
+                let done = self.convert("__v".into(), a, b);
+                format!("{{ let __j = {}; __Async::new(async move {{ let __v = __j.await; {} }}) }}", code, done)
             }
             (Type::Array(a), Type::Array(b)) => {
                 format!("({}).into_iter().map(|__v| {}).collect::<Vec<_>>()", code, self.convert("__v".into(), a, b))

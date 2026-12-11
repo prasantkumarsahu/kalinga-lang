@@ -238,6 +238,10 @@ a compile error (or a wrong result) if missed.
   `class Loud<T: Show> : Shelf<T>, Store<T>`). Methods of classes and interfaces can have
   their own type parameters (`fn map<R>(f: fn(T) -> R) -> [R]`), learnt from the call.
 
+**Async**
+- `async fn` at the top level and as methods of classes, structs and interfaces; calling one
+  gives an `Async<T>` to `await` (only inside an `async fn`). Not from `init`, not `mut`.
+
 ## Feature snippets
 
 Tuples and optionals:

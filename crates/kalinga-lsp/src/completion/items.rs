@@ -8,7 +8,7 @@ use kalinga_sema::{Model, Signature, Type, subst_sig};
 use lsp_types::{CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind};
 
 use super::context::Opener;
-use crate::describe::{params_and_ret, variant};
+use crate::describe::{method, params_and_ret, variant};
 use crate::snapshot::Snapshot;
 
 /// A completion item; `snippet` is inserted instead of the label when given.
@@ -392,6 +392,7 @@ pub fn body(snap: &Snapshot, opener: &Opener, written: &HashSet<String>) -> Vec<
         Opener::Struct(_) => {
             let mut out = vec![
                 kw("fn", "fn ${1:name}(${2}) -> ${3:float} {\n\t$0\n}"),
+                kw("async fn", "async fn ${1:name}(${2}) -> ${3:int} {\n\t$0\n}"),
                 kw("mut fn", "mut fn ${1:name}(${2}) {\n\t$0\n}"),
                 kw("static fn", "static fn ${1:name}(${2}) {\n\t$0\n}"),
                 kw("private", "private "),
@@ -413,6 +414,7 @@ pub fn body(snap: &Snapshot, opener: &Opener, written: &HashSet<String>) -> Vec<
                 kw("init", "init(${1}) {\n\t$0\n}"),
                 kw("private", "private "),
                 kw("static fn", "static fn ${1:name}(${2}) {\n\t$0\n}"),
+                kw("async fn", "async fn ${1:name}(${2}) -> ${3:int} {\n\t$0\n}"),
                 kw("static async fn", "static async fn ${1:name}(${2}) -> ${3:int} {\n\t$0\n}"),
                 kw("var", "var ${1:name}: ${2:int}"),
                 kw("static", "static ${1:NAME}: ${2:int} = $0"),
@@ -464,7 +466,7 @@ fn overrides(snap: &Snapshot, bases: &[String], written: &HashSet<String>) -> Ve
     candidates
         .into_iter()
         .map(|(name, sig, required)| {
-            let header = snap.show(&format!("override fn {}{}", name, params_and_ret(&sig)));
+            let header = snap.show(&format!("override {}", method(&name, &sig)));
             let mut it = item(
                 &format!("override fn {}", name),
                 CompletionItemKind::METHOD,

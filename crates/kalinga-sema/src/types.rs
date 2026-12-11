@@ -185,7 +185,9 @@ pub fn unify(pattern: &Type, actual: &Type, map: &mut HashMap<String, Type>) {
         (Type::Param(n), a) => {
             map.entry(n.clone()).or_insert_with(|| a.clone());
         }
-        (Type::Array(p), Type::Array(a)) | (Type::Optional(p), Type::Optional(a)) => unify(p, a, map),
+        (Type::Array(p), Type::Array(a))
+        | (Type::Optional(p), Type::Optional(a))
+        | (Type::Async(p), Type::Async(a)) => unify(p, a, map),
         (Type::Optional(p), a) => unify(p, a, map),
         (Type::Map(pk, pv), Type::Map(ak, av)) => {
             unify(pk, ak, map);

@@ -1,0 +1,9 @@
+tests/ui/errors/async_method_no_await.kl:5:13: error: calling an `async fn` only prepares it: put `await` in front, or start it with `Async.spawn(...)`
+5 |         self.load()
+  |             ^
+tests/ui/errors/async_method_no_await.kl:14:13: error: an `async fn` of a struct works on a copy of it, so it cannot change `self`
+14 |         self.n = 1
+   |             ^
+tests/ui/errors/async_method_no_await.kl:19:8: error: calling an `async fn` only prepares it: put `await` in front, or start it with `Async.spawn(...)`
+19 |     A().load()
+   |        ^

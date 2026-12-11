@@ -111,6 +111,7 @@ impl Checker<'_> {
             return self.struct_method_call(cx, recv, self_t, name, args, pos);
         }
         let class = self.self_class(cx, recv.pos)?;
+        self.check_started(cx, &class, name, pos)?;
         let sig = match self.m.find_method(&class, name) {
             Some((owner, s)) => {
                 self.check_method_access(cx, &owner, name, pos)?;
@@ -140,6 +141,25 @@ impl Checker<'_> {
         let generics = self.m.method_generics(&class, name);
         let callee = Callee::SelfMethod(name.to_string());
         self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
+    }
+
+    /// The job of an `async fn` keeps the object, so `init` cannot start one.
+    pub(super) fn check_started(&self, cx: &Ctx, class: &str, name: &str, pos: Span) -> Result<()> {
+        let is_async = |c: &String| {
+            let in_class = self.m.classes[c].decl.methods.iter().any(|m| m.name == name && m.is_async && !m.is_static);
+            in_class
+                || self.m.classes[c]
+                    .interfaces
+                    .iter()
+                    .any(|i| self.m.interface_method_of(i, &[], name).is_some_and(|s| matches!(s.ret, Type::Async(_))))
+        };
+        if cx.in_init && self.m.ancestors(class).iter().any(is_async) {
+            return err(
+                format!("the `async fn` `{}` cannot be called inside `init` (the object is not finished yet)", name),
+                pos,
+            );
+        }
+        Ok(())
     }
 
     fn object_method(

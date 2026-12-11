@@ -1,0 +1,20 @@
+class A {
+    async fn load() {}
+
+    fn go() {
+        self.load()
+        await self.load()
+    }
+}
+
+struct S {
+    n: int
+
+    async fn go() {
+        self.n = 1
+    }
+}
+
+async fn main() {
+    A().load()
+}

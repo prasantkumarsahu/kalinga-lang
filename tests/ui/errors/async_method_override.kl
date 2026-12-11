@@ -1,0 +1,13 @@
+class A {
+    async fn load() -> int {
+        return 1
+    }
+}
+
+class B : A {
+    override fn load() -> int {
+        return 2
+    }
+}
+
+fn main() {}

@@ -720,6 +720,7 @@ impl Parser {
         while !self.check(&Tok::RBrace) {
             self.attributes()?;
             let attrs = std::mem::take(&mut self.pending);
+            let is_async = self.eat(&Tok::Async);
             let mpos = self.expect(Tok::Fn, "`fn` (interfaces contain methods)")?;
             let (name, _) = self.ident("method name")?;
             let (tparams, bounds) = self.tparams()?;
@@ -733,7 +734,7 @@ impl Parser {
                 self.end_of_statement()?;
                 None
             };
-            methods.push(MethodSig { name, attrs, tparams, bounds, params, ret, body, pos: mpos });
+            methods.push(MethodSig { name, attrs, tparams, bounds, params, ret, is_async, body, pos: mpos });
         }
         self.no_pending()?;
         self.expect(Tok::RBrace, "`}`")?;
@@ -800,7 +801,8 @@ impl Parser {
             }
             // `mut fn` (a method that changes `self`)
             let mut is_mut = false;
-            if self.peek() == &Tok::Ident("mut".into()) && self.tokens.get(self.i + 1).is_some_and(|t| t.tok == Tok::Fn)
+            if self.peek() == &Tok::Ident("mut".into())
+                && self.tokens.get(self.i + 1).is_some_and(|t| matches!(t.tok, Tok::Fn | Tok::Async))
             {
                 self.advance();
                 is_mut = true;

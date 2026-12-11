@@ -1,0 +1,6 @@
+tests/ui/errors/async_method_init.kl:15:25: error: the `async fn` `load` cannot be called inside `init` (the object is not finished yet)
+15 |         Async.spawn(self.load())
+   |                         ^
+tests/ui/errors/async_method_init.kl:21:25: error: the `async fn` `run` cannot be called inside `init` (the object is not finished yet)
+21 |         Async.spawn(self.run(2))
+   |                         ^
