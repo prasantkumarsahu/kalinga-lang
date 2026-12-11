@@ -246,9 +246,27 @@ impl Checker<'_> {
     ) -> Result<(TExpr, Vec<(TPattern, T)>)> {
         let value_t = self.expr(cx, value, None)?;
         let ty = value_t.ty.clone();
+        if let Type::Tuple(_) = ty {
+            let mut tarms = vec![];
+            let mut rows: Vec<Vec<TPattern>> = vec![];
+            for arm in arms {
+                let tarm = cx.scoped(|cx| {
+                    let pattern = self.tuple_part(cx, &arm.pattern, &ty, arm.pos)?;
+                    Ok((pattern, body(cx, arm)?))
+                })?;
+                if !self.useful(&rows, std::slice::from_ref(&tarm.0), std::slice::from_ref(&ty)) {
+                    return err("this arm can never run: the arms before it already match all its values", arm.pos);
+                }
+                rows.push(vec![tarm.0.clone()]);
+                tarms.push(tarm);
+            }
+            if self.useful(&rows, &[TPattern::Wildcard], std::slice::from_ref(&ty)) {
+                return err("`match` does not handle every case (add a `_ =>` arm)", pos);
+            }
+            return Ok((value_t, tarms));
+        }
         let enum_info = match &ty {
-            Type::Enum(e, args) => Some((e.clone(), self.m.enum_variants(e, args))),
-            Type::Result(t, e) => Some(("Result".to_string(), result_variants(t, e))),
+            Type::Enum(..) | Type::Result(..) => self.enum_info(&ty),
             Type::Int | Type::Str | Type::Bool => None,
             other => {
                 return err(
@@ -343,6 +361,170 @@ impl Checker<'_> {
             (Pattern::Variant(v, _), None) => return err(format!("`{}` is not a variant of `{}`", v, ty), arm.pos),
             _ => return err(format!("this pattern does not fit a `{}` value", ty), arm.pos),
         })
+    }
+}
+
+impl Checker<'_> {
+    /// The variants of an enum or `Result` type.
+    fn enum_info(&self, ty: &Type) -> Option<(String, EnumInfo)> {
+        match ty {
+            Type::Enum(e, args) => Some((e.clone(), self.m.enum_variants(e, args))),
+            Type::Result(t, e) => Some(("Result".to_string(), result_variants(t, e))),
+            _ => None,
+        }
+    }
+
+    /// A pattern inside a tuple pattern (or the whole tuple pattern), for a `ty` value;
+    /// declares its bindings in the current scope.
+    fn tuple_part(&self, cx: &mut Ctx, p: &Pattern, ty: &Type, pos: Span) -> Result<TPattern> {
+        Ok(match (p, ty) {
+            (Pattern::Wildcard, _) => TPattern::Wildcard,
+            (Pattern::Tuple(ps), Type::Tuple(ts)) => {
+                if ps.len() != ts.len() {
+                    return err(format!("this pattern has {} parts, but a `{}` has {}", ps.len(), ty, ts.len()), pos);
+                }
+                let mut parts = vec![];
+                for ((p, at), t) in ps.iter().zip(ts) {
+                    parts.push(self.tuple_part(cx, p, t, *at)?);
+                }
+                TPattern::Tuple(parts)
+            }
+            (Pattern::Tuple(_), _) => return err(format!("a tuple pattern does not fit a `{}` value", ty), pos),
+            (Pattern::Variant(v, binds), _) => {
+                let info = self.enum_info(ty);
+                match info.as_ref().and_then(|(e, i)| i.variant(v).cloned().map(|f| (e, f))) {
+                    Some((ename, fields)) => {
+                        self.note_variant(pos, ename, v);
+                        if binds.len() != fields.len() {
+                            return err(
+                                format!("`{}` has {} value(s), but the pattern binds {}", v, fields.len(), binds.len()),
+                                pos,
+                            );
+                        }
+                        let mut names = vec![];
+                        for (b, (_, t)) in binds.iter().zip(&fields) {
+                            if b == "_" {
+                                names.push(None);
+                            } else {
+                                self.declare(cx, b, t.clone(), false, pos)?;
+                                names.push(Some(b.clone()));
+                            }
+                        }
+                        TPattern::Variant { enum_name: ename.clone(), variant: v.clone(), binds: names }
+                    }
+                    None if binds.is_empty() && !v.starts_with(|c: char| c.is_uppercase()) => {
+                        self.declare(cx, v, ty.clone(), false, pos)?;
+                        TPattern::Bind(v.clone())
+                    }
+                    None => match info {
+                        Some((ename, info)) => {
+                            let variants = info.variants.iter().map(|(n, _)| n.as_str());
+                            return unknown(format!("enum `{}` has no variant `{}`", ename, v), pos, v, variants);
+                        }
+                        None => return err(format!("`{}` is not a variant of `{}`", v, ty), pos),
+                    },
+                }
+            }
+            (Pattern::Int(n), Type::Int) => TPattern::Int(*n),
+            (Pattern::Str(st), Type::Str) => TPattern::Str(st.clone()),
+            (Pattern::Bool(b), Type::Bool) => TPattern::Bool(*b),
+            _ => return err(format!("this pattern does not fit a `{}` value", ty), pos),
+        })
+    }
+
+    /// Whether a value of types `tys` can match `q` and none of `rows` (each row is a list
+    /// of patterns, one per type): "usefulness", from the classic algorithm for checking
+    /// that a `match` handles every case and that each arm can run.
+    fn useful(&self, rows: &[Vec<TPattern>], q: &[TPattern], tys: &[Type]) -> bool {
+        let Some((ty, rest)) = tys.split_first() else { return rows.is_empty() };
+        // The rows (and types) for values whose first part is made with `c`.
+        let specialize = |c: &Ctor| -> (Vec<Vec<TPattern>>, Vec<Type>) {
+            let parts = if *c == Ctor::Tuple { tuple_types(ty) } else { vec![] };
+            let rows = rows
+                .iter()
+                .filter_map(|r| {
+                    let head = match ctor(&r[0]) {
+                        None => vec![TPattern::Wildcard; parts.len()],
+                        Some(rc) if rc == *c => sub_patterns(&r[0]),
+                        Some(_) => return None,
+                    };
+                    Some(head.into_iter().chain(r[1..].iter().cloned()).collect())
+                })
+                .collect();
+            (rows, parts.into_iter().chain(rest.iter().cloned()).collect())
+        };
+        match ctor(&q[0]) {
+            Some(c) => {
+                let (rows, tys) = specialize(&c);
+                let q: Vec<TPattern> = sub_patterns(&q[0]).into_iter().chain(q[1..].iter().cloned()).collect();
+                self.useful(&rows, &q, &tys)
+            }
+            None => {
+                let used: Vec<Ctor> = rows.iter().filter_map(|r| ctor(&r[0])).collect();
+                match self.all_ctors(ty) {
+                    Some(all) if all.iter().all(|c| used.contains(c)) => all.iter().any(|c| {
+                        let (rows, tys) = specialize(c);
+                        let n = tys.len() - rest.len();
+                        let q: Vec<TPattern> =
+                            vec![TPattern::Wildcard; n].into_iter().chain(q[1..].iter().cloned()).collect();
+                        self.useful(&rows, &q, &tys)
+                    }),
+                    _ => {
+                        let rows: Vec<Vec<TPattern>> =
+                            rows.iter().filter(|r| ctor(&r[0]).is_none()).map(|r| r[1..].to_vec()).collect();
+                        self.useful(&rows, &q[1..], rest)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every way to make a `ty` value, when there are finitely many.
+    fn all_ctors(&self, ty: &Type) -> Option<Vec<Ctor>> {
+        match ty {
+            Type::Bool => Some(vec![Ctor::Bool(false), Ctor::Bool(true)]),
+            Type::Tuple(_) => Some(vec![Ctor::Tuple]),
+            _ => self
+                .enum_info(ty)
+                .map(|(_, info)| info.variants.iter().map(|(v, _)| Ctor::Variant(v.clone())).collect()),
+        }
+    }
+}
+
+/// How a pattern says a value was made (a variant, a literal or a tuple); `None` for `_`
+/// and names, which match anything.
+#[derive(PartialEq)]
+enum Ctor {
+    Variant(String),
+    Bool(bool),
+    Int(i64),
+    Str(String),
+    Tuple,
+}
+
+fn ctor(p: &TPattern) -> Option<Ctor> {
+    match p {
+        TPattern::Wildcard | TPattern::Bind(_) => None,
+        // A variant's values are always names, which match anything.
+        TPattern::Variant { variant, .. } => Some(Ctor::Variant(variant.clone())),
+        TPattern::Bool(b) => Some(Ctor::Bool(*b)),
+        TPattern::Int(n) => Some(Ctor::Int(*n)),
+        TPattern::Str(s) => Some(Ctor::Str(s.clone())),
+        TPattern::Tuple(_) => Some(Ctor::Tuple),
+    }
+}
+
+fn sub_patterns(p: &TPattern) -> Vec<TPattern> {
+    match p {
+        TPattern::Tuple(parts) => parts.clone(),
+        _ => vec![],
+    }
+}
+
+fn tuple_types(ty: &Type) -> Vec<Type> {
+    match ty {
+        Type::Tuple(parts) => parts.clone(),
+        _ => vec![],
     }
 }
 

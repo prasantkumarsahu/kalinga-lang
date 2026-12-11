@@ -1,0 +1,107 @@
+enum Shape {
+    Circle(r: float)
+    Square(side: float)
+    Dot
+}
+
+enum Expr {
+    Num(n: int)
+    Add(a: Expr, b: Expr)
+}
+
+fn both(a: bool, b: bool) -> str {
+    return match (a, b) {
+        (true, true) => "both"
+        (true, false) => "first"
+        (false, true) => "second"
+        (false, false) => "neither"
+    }
+}
+
+fn fizz(n: int) -> str {
+    return match (n % 3, n % 5) {
+        (0, 0) => "FizzBuzz"
+        (0, _) => "Fizz"
+        (_, 0) => "Buzz"
+        _ => str(n)
+    }
+}
+
+fn greet(lang: str, formal: bool) -> str {
+    return match (lang, formal) {
+        ("or", true) => "Namaskar"
+        ("or", false) => "Hello re"
+        ("en", _) => "Hello"
+        (other, _) => "?? {other}"
+    }
+}
+
+fn describe(s: Shape, label: str) {
+    match (s, label) {
+        (Circle(r), name) => println("{name}: circle {r}")
+        (Square(side), "big") => println("big square {side}")
+        (Square(side), _) => println("square {side}")
+        (Dot, _) => println("dot")
+    }
+}
+
+fn eval(e: Expr) -> int {
+    return match e {
+        Num(n) => n
+        Add(a, b) => eval(a) + eval(b)
+    }
+}
+
+fn pairs(e: Expr, k: int) -> int {
+    return match (e, k) {
+        (Add(a, b), 0) => eval(a)
+        (Add(a, b), _) => eval(b)
+        (Num(n), k) => n * k
+    }
+}
+
+fn nested(t: (int, (bool, str))) -> str {
+    return match t {
+        (0, (true, s)) => "zero-true-{s}"
+        (n, (false, _)) => "{n}-false"
+        (n, (true, s)) => "{n}-{s}"
+    }
+}
+
+fn parse(s: str) -> Result<int, str> {
+    if s == "" {
+        return Err("empty")
+    }
+    return Ok(s.len())
+}
+
+fn main() {
+    println(both(true, false))
+    println(both(false, false))
+    for i in 1..=15 {
+        print("{fizz(i)} ")
+    }
+    println("")
+    println(greet("or", true))
+    println(greet("or", false))
+    println(greet("en", true))
+    println(greet("fr", true))
+    describe(Shape.Circle(1.5), "c")
+    describe(Shape.Square(2.0), "big")
+    describe(Shape.Square(3.0), "small")
+    describe(Shape.Dot, "d")
+    e = Expr.Add(Expr.Num(2), Expr.Num(5))
+    println(pairs(e, 0))
+    println(pairs(e, 1))
+    println(pairs(Expr.Num(4), 3))
+    println(nested((0, (true, "a"))))
+    println(nested((7, (false, "b"))))
+    println(nested((7, (true, "c"))))
+    for s in ["", "abc"] {
+        match (parse(s), s.len() > 1) {
+            (Ok(n), true) => println("long {n}")
+            (Ok(n), false) => println("short {n}")
+            (Err(msg), _) => println("error {msg}")
+        }
+    }
+}

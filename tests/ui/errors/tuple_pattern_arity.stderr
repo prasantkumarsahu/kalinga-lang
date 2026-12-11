@@ -1,0 +1,3 @@
+tests/ui/errors/tuple_pattern_arity.kl:4:9: error: this pattern has 3 parts, but a `(int, str)` has 2
+4 |         (1, "one", x) => println("x")
+  |         ^

@@ -86,6 +86,10 @@ impl Checker<'_> {
                 Some(t) if f != PROBE => self.variant_value(cx, &t, f, None, expected, pos),
                 _ => self.field(cx, recv, f, pos),
             },
+            ExprKind::OptField(recv, f) => self.opt_chain(cx, recv, |r| ExprKind::Field(r, f.clone()), pos),
+            ExprKind::OptMethodCall(recv, name, args) => {
+                self.opt_chain(cx, recv, |r| ExprKind::MethodCall(r, name.clone(), args.clone()), pos)
+            }
             ExprKind::Index(base, idx) => {
                 let base = self.expr(cx, base, None)?;
                 let (index, ty) = match base.ty.clone() {
@@ -409,6 +413,42 @@ impl Checker<'_> {
         Ok(texpr(TExprKind::Try(Box::new(v)), ty, pos))
     }
 
+    /// `recv?.member`: `member` is checked on a hidden local holding the value inside `recv`.
+    fn opt_chain(
+        &self,
+        cx: &mut Ctx,
+        recv: &Expr,
+        member: impl FnOnce(Box<Expr>) -> ExprKind,
+        pos: Span,
+    ) -> Result<TExpr> {
+        let recv_t = self.expr(cx, recv, None)?;
+        let Type::Optional(inner) = recv_t.ty.clone() else {
+            return err(format!("`?.` works on an optional, not on `{}`; use `.`", recv_t.ty), pos);
+        };
+        let n = self.chains.get();
+        self.chains.set(n + 1);
+        let var = format!("__opt{}", n);
+        let hidden = Expr { kind: ExprKind::Ident(var.clone()), pos: recv.pos };
+        let refs = self.index.borrow().refs.len();
+        let body = cx.scoped(|cx| {
+            cx.declare_var(&var, *inner, false, false, recv.pos)?;
+            self.expr(cx, &Expr { kind: member(Box::new(hidden)), pos }, None)
+        })?;
+        // The hidden local is not a name in the source.
+        let mut index = self.index.borrow_mut();
+        let mut i = 0;
+        index.refs.retain(|r| {
+            i += 1;
+            i <= refs || r.name != var
+        });
+        drop(index);
+        let ty = match &body.ty {
+            Type::Void | Type::Optional(_) => body.ty.clone(),
+            t => Type::Optional(Box::new(t.clone())),
+        };
+        Ok(texpr(TExprKind::OptChain { recv: Box::new(recv_t), var, body: Box::new(body) }, ty, pos))
+    }
+
     fn downcast(&self, cx: &mut Ctx, value: &Expr, target: &str, test_only: bool, pos: Span) -> Result<TExpr> {
         if !self.m.classes.contains_key(target) {
             return err(format!("`as`/`is` need a class name, and `{}` is not a class", target), pos);
@@ -484,6 +524,15 @@ impl Checker<'_> {
             }
             Type::Interface(i, _) => {
                 return err(format!("interface `{}` has no fields; only methods can be used", i), pos);
+            }
+            Type::Optional(_) => {
+                return err(
+                    format!(
+                        "`{}` may be `none`; use `?.{}` (or `if x = value {{ ... }}`) to read `{}`",
+                        recv_t.ty, f, f
+                    ),
+                    pos,
+                );
             }
             other => return err(format!("`{}` has no field `{}`", other, f), pos),
         };

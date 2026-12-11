@@ -1,0 +1,10 @@
+fn main() {
+    a = true
+    b = false
+    match (a, b) {
+        (true, _) => println("a")
+        (_, true) => println("b")
+        (true, false) => println("never")
+        _ => println("neither")
+    }
+}

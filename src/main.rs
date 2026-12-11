@@ -87,6 +87,14 @@ fn fix(args: &[String]) -> CliResult<i32> {
                 p
             );
         }
+        for (file, n) in &report.held_back_chains {
+            println!(
+                "left {} `x?.y` in {} as they are (since 0.8 this is optional chaining); if this code was written for 0.7, run `kalinga fix --from 0.7 {}`",
+                n,
+                file.display(),
+                p
+            );
+        }
         for e in &report.skipped {
             eprintln!("skipped a file that is not valid Kalinga:\n{}", e);
         }

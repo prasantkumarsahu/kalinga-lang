@@ -110,6 +110,8 @@ impl Checker<'_> {
                     self.shared.borrow_mut().insert(v.decl);
                     err(format!("`{}` is changed inside a lambda", name), e.pos)
                 }
+                // The hidden local of a `?.` chain.
+                Some(_) if name.starts_with("__opt") => err("cannot change a value through `?.`", e.pos),
                 Some(_) => err(
                     format!("cannot change `{}`: it is fixed (declare it `var {}` to change it)", name, name),
                     e.pos,

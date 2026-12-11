@@ -91,3 +91,31 @@ fn diagnostics_hover_and_shutdown_over_stdio() {
     let status = s.child.wait().expect("exit");
     assert!(status.success());
 }
+
+#[test]
+fn completion_after_optional_chaining() {
+    let dir = std::env::temp_dir().join("kalinga-lsp-chain");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uri =
+        format!("file:///{}", dir.join("main.kl").display().to_string().replace('\\', "/").trim_start_matches('/'));
+    let mut s = Server::start();
+    s.send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}));
+    s.receive_where(|m| m["id"] == 1);
+    s.send(json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+
+    let text = "class Pet {\n    name: str = \"Rex\"\n    fn speak() -> str {\n        return \"woof\"\n    }\n}\n\nfn main() {\n    p: Pet? = none\n    println(p?.)\n}\n";
+    s.send(json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+        "textDocument": {"uri": uri, "languageId": "kalinga", "version": 1, "text": text}}}));
+    s.receive_where(|m| m["method"] == "textDocument/publishDiagnostics");
+    s.send(json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/completion", "params": {
+        "textDocument": {"uri": uri}, "position": {"line": 9, "character": 15}}}));
+    let reply = s.receive_where(|m| m["id"] == 2);
+    let items = reply["result"].as_array().or_else(|| reply["result"]["items"].as_array()).expect("items").clone();
+    let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+    assert!(labels.contains(&"name") && labels.contains(&"speak"), "{:?}", labels);
+
+    s.send(json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}));
+    s.receive_where(|m| m["id"] == 3);
+    s.send(json!({"jsonrpc": "2.0", "method": "exit"}));
+    assert!(s.child.wait().expect("exit").success());
+}

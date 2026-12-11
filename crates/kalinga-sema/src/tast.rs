@@ -79,6 +79,13 @@ pub enum TExprKind {
     Await(Box<TExpr>),
     /// `value?`, on a `Result` or an optional.
     Try(Box<TExpr>),
+    /// `recv?.member`: `none` when `recv` is, else `body`, which reads the value inside
+    /// `recv` as the local `var`. The result is optional (or void for a void method).
+    OptChain {
+        recv: Box<TExpr>,
+        var: String,
+        body: Box<TExpr>,
+    },
     /// `recv.field` on a struct, an object or a generic object.
     Field {
         recv: Box<TExpr>,
@@ -482,6 +489,10 @@ pub enum TPattern {
     Int(i64),
     Str(String),
     Bool(bool),
+    /// `(p0, p1, ...)`, one pattern per part of a tuple.
+    Tuple(Vec<TPattern>),
+    /// A name inside a tuple pattern, bound to that part.
+    Bind(String),
 }
 
 #[derive(Debug, Clone)]

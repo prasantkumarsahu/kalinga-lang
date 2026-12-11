@@ -1,0 +1,8 @@
+class Pet {
+    name: str = "Rex"
+}
+
+fn main() {
+    p = Pet()
+    println(p?.name)
+}

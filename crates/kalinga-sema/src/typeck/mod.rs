@@ -14,7 +14,7 @@ mod note;
 mod place;
 mod stmt;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use kalinga_syntax::ast::*;
@@ -39,6 +39,7 @@ pub fn analyze(prog: &Program, m: &Model) -> (std::result::Result<TypedProgram, 
         index: RefCell::new(Index::default()),
         bounds: RefCell::new(Bounds::new()),
         shared: RefCell::new(HashSet::new()),
+        chains: Cell::new(0),
     };
     let mut out = TypedProgram::default();
     let mut errors = vec![];
@@ -231,6 +232,8 @@ struct Checker<'a> {
     bounds: RefCell<Bounds>,
     /// Where the `var`s that a lambda changes are declared: lambdas share these.
     shared: RefCell<HashSet<Span>>,
+    /// How many `?.` chains have been checked, to name their hidden locals.
+    chains: Cell<usize>,
 }
 
 impl Checker<'_> {

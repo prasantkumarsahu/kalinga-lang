@@ -331,6 +331,10 @@ pub enum ExprKind {
     MethodCall(Box<Expr>, String, Vec<Expr>),
     /// `obj.name`
     Field(Box<Expr>, String),
+    /// `opt?.name`: the field of an optional's value, or `none`.
+    OptField(Box<Expr>, String),
+    /// `opt?.name(args)`: calls the method on an optional's value, or gives `none`.
+    OptMethodCall(Box<Expr>, String, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     /// `base[from..to]`; either end may be left out (`s[..3]`, `xs[2..]`).
     Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
@@ -402,11 +406,14 @@ impl Expr {
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => vec![a, b],
             ExprKind::Unary(_, a)
             | ExprKind::Field(a, _)
+            | ExprKind::OptField(a, _)
             | ExprKind::Await(a)
             | ExprKind::Try(a)
             | ExprKind::Downcast { value: a, .. }
             | ExprKind::Named(_, a) => vec![a],
-            ExprKind::MethodCall(recv, _, args) => std::iter::once(&**recv).chain(args).collect(),
+            ExprKind::MethodCall(recv, _, args) | ExprKind::OptMethodCall(recv, _, args) => {
+                std::iter::once(&**recv).chain(args).collect()
+            }
             ExprKind::Slice(base, from, to) => {
                 std::iter::once(&**base).chain(from.as_deref()).chain(to.as_deref()).collect()
             }
@@ -466,6 +473,9 @@ pub enum Pattern {
     Int(i64),
     Str(String),
     Bool(bool),
+    /// `(a, Circle(r), 0)`: one pattern per part of a tuple. Inside a tuple, a lower-case
+    /// name that is not a variant (`Variant(name, [])` here) binds that part.
+    Tuple(Vec<(Pattern, Span)>),
 }
 
 #[derive(Debug, Clone)]

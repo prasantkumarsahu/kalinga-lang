@@ -209,6 +209,73 @@ zero minus one many
 green
 ```
 
+## Matching tuples
+
+To decide on two or more values at once, `match` a tuple. Each arm has one pattern per
+part: a variant, a literal, `_`, or a lower-case name that takes that part (`n` below):
+
+```kalinga
+enum Light {
+    Red
+    Amber
+    Green
+}
+
+fn action(light: Light, walking: bool) -> str {
+    return match (light, walking) {
+        (Green, false) => "drive"
+        (Green, true) => "wait for cars"
+        (Red, true) => "cross"
+        (Red, false) => "stop"
+        (Amber, _) => "stop"
+    }
+}
+
+fn fizz(n: int) -> str {
+    return match (n % 3, n % 5) {
+        (0, 0) => "FizzBuzz"
+        (0, _) => "Fizz"
+        (_, 0) => "Buzz"
+        _ => str(n)
+    }
+}
+
+fn main() {
+    println(action(Light.Green, true), "/", action(Light.Red, true))
+    println(fizz(9), fizz(10), fizz(11), fizz(15))
+}
+```
+
+```text
+wait for cars / cross
+Fizz Buzz 11 FizzBuzz
+```
+
+The arms are tried in order. Tuples can be nested, and parts can be strings or
+`Result`s: `match (parse(s), strict) { (Ok(n), _) => ..., (Err(e), _) => ... }`.
+
+A tuple `match` must still handle every case, and every arm must be able to run. A
+`bool`, enum or `Result` part is covered when its arms handle each value; an `int` or
+`str` part needs a `_` or a name somewhere in that position:
+
+```kalinga error
+enum Light {
+    Red
+    Green
+}
+
+fn main() {
+    match (Light.Red, true) {
+        (Red, _) => println("stop")
+        (Green, true) => println("go")
+    }
+}
+```
+
+```text
+main.kl:7:5: error: `match` does not handle every case (add a `_ =>` arm)
+```
+
 ## Enums are values
 
 Enums are copied when assigned, like numbers and strings. An enum whose data is all

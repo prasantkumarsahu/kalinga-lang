@@ -212,10 +212,10 @@ impl Gen<'_> {
     fn match_stmt(&self, value: &TExpr, arms: &[TArm], depth: usize) -> String {
         let mut out = format!("match {} {{\n", self.scrutinee(value));
         for arm in arms {
-            let (pattern, unbox) = self.pattern(&arm.pattern);
+            let (pattern, unbox, guard) = self.pattern(&arm.pattern);
             let body = self.block(&arm.body, depth + 1);
             let body = if unbox.is_empty() { body } else { format!("{{ {}{} }}", unbox, body) };
-            let _ = writeln!(out, "{}{} => {}", indent(depth + 1), pattern, body);
+            let _ = writeln!(out, "{}{}{} => {}", indent(depth + 1), pattern, guard, body);
         }
         let _ = write!(out, "{}}}", indent(depth));
         out
@@ -239,40 +239,56 @@ impl Gen<'_> {
         let arms: Vec<String> = arms
             .iter()
             .map(|(p, b)| {
-                let (pattern, unbox) = self.pattern(p);
-                format!("{} => {}", pattern, self.value_block(b, &unbox))
+                let (pattern, unbox, guard) = self.pattern(p);
+                format!("{}{} => {}", pattern, guard, self.value_block(b, &unbox))
             })
             .collect();
         format!("(match {} {{ {} }})", self.scrutinee(value), arms.join(", "))
     }
 
-    /// A match pattern, and the `let x = *x;` lines that take boxed fields out of their box.
-    fn pattern(&self, pattern: &TPattern) -> (String, String) {
-        let TPattern::Variant { enum_name, variant, binds } = pattern else {
-            let text = match pattern {
-                TPattern::Int(n) => format!("{}i64", n),
-                TPattern::Str(s) => format!("{:?}", s),
-                TPattern::Bool(b) => b.to_string(),
-                TPattern::Wildcard | TPattern::Variant { .. } => "_".to_string(),
-            };
-            return (text, String::new());
-        };
-        let names: Vec<String> = binds.iter().map(|b| b.as_deref().map_or("_".to_string(), rid)).collect();
-        let unbox: String = match self.m.enums.get(enum_name) {
-            Some(info) => binds
-                .iter()
-                .enumerate()
-                .filter_map(|(i, b)| b.as_deref().filter(|_| info.is_boxed(variant, i)))
-                .map(|b| format!("let {0} = *{0}; ", rid(b)))
-                .collect(),
-            None => String::new(),
-        };
-        let text = match (names.is_empty(), enum_name.as_str()) {
-            (true, "Result") => format!("Result::{}(_)", variant),
-            (true, _) => format!("{}::{}", enum_name, variant),
-            _ => format!("{}::{}({})", enum_name, variant, names.join(", ")),
-        };
-        (text, unbox)
+    /// A match pattern, the `let x = *x;` lines that take boxed fields out of their box,
+    /// and the guard (`if ...`, or empty) for the strings inside a tuple.
+    fn pattern(&self, pattern: &TPattern) -> (String, String, String) {
+        let (mut unbox, mut guards) = (String::new(), vec![]);
+        let text = self.pattern_part(pattern, true, &mut unbox, &mut guards);
+        let guard = if guards.is_empty() { String::new() } else { format!(" if {}", guards.join(" && ")) };
+        (text, unbox, guard)
+    }
+
+    fn pattern_part(&self, pattern: &TPattern, top: bool, unbox: &mut String, guards: &mut Vec<String>) -> String {
+        match pattern {
+            TPattern::Wildcard => "_".to_string(),
+            TPattern::Int(n) => format!("{}i64", n),
+            TPattern::Bool(b) => b.to_string(),
+            // A whole string is matched as a `&str`; one inside a tuple is a `String`,
+            // compared in the guard.
+            TPattern::Str(s) if top => format!("{:?}", s),
+            TPattern::Str(s) => {
+                let name = format!("__s{}", guards.len());
+                guards.push(format!("{} == {:?}", name, s));
+                name
+            }
+            TPattern::Bind(name) => rid(name),
+            TPattern::Tuple(parts) => {
+                let parts: Vec<String> = parts.iter().map(|p| self.pattern_part(p, false, unbox, guards)).collect();
+                format!("({})", parts.join(", "))
+            }
+            TPattern::Variant { enum_name, variant, binds } => {
+                let names: Vec<String> = binds.iter().map(|b| b.as_deref().map_or("_".to_string(), rid)).collect();
+                if let Some(info) = self.m.enums.get(enum_name) {
+                    for (i, b) in binds.iter().enumerate() {
+                        if let Some(b) = b.as_deref().filter(|_| info.is_boxed(variant, i)) {
+                            unbox.push_str(&format!("let {0} = *{0}; ", rid(b)));
+                        }
+                    }
+                }
+                match (names.is_empty(), enum_name.as_str()) {
+                    (true, "Result") => format!("Result::{}(_)", variant),
+                    (true, _) => format!("{}::{}", enum_name, variant),
+                    _ => format!("{}::{}({})", enum_name, variant, names.join(", ")),
+                }
+            }
+        }
     }
 }
 

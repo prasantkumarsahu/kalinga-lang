@@ -1,0 +1,41 @@
+class Address {
+    city: str
+    zip: str?
+    init(city: str, zip: str?) {
+        self.city = city
+        self.zip = zip
+    }
+    fn shout() -> str { return self.city.upper() }
+    fn hello() { println("hello from {self.city}") }
+}
+
+class Person {
+    name: str
+    home: Address?
+    init(name: str, home: Address?) {
+        self.name = name
+        self.home = home
+    }
+}
+
+fn city_len(p: Person?) -> int? {
+    return p?.home?.city?.len()
+}
+
+fn main() {
+    a = Person("Asha", Address("Puri", "752001"))
+    b = Person("Bina", none)
+    people: [Person?] = [a, b, none]
+    for p in people {
+        println(p?.name)
+        println(p?.home?.city)
+        println(p?.home?.zip)
+        println(p?.home?.shout())
+        p?.home?.hello()
+        println(city_len(p))
+    }
+    t: (int, str)? = (1, "one")
+    println(t?.0, t?.1?.upper(), "in a string: {t?.1}")
+    f = fn() => b.home?.city
+    println(f())
+}

@@ -1,0 +1,13 @@
+enum Light {
+    Red
+    Green
+}
+
+fn main() {
+    l = Light.Red
+    on = true
+    match (l, on) {
+        (Red, _) => println("stop")
+        (Green, true) => println("go")
+    }
+}
