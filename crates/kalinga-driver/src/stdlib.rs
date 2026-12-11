@@ -15,6 +15,9 @@ const FILES: &[(&str, &str)] = &[
     ("fs_glue.rs", include_str!("../std/fs_glue.rs")),
     ("reactive.kl", include_str!("../std/reactive.kl")),
     ("reactive_glue.rs", include_str!("../std/reactive_glue.rs")),
+    ("http.kl", include_str!("../std/http.kl")),
+    ("http_glue.rs", include_str!("../std/http_glue.rs")),
+    ("json.kl", include_str!("../std/json.kl")),
     ("web.kl", include_str!("../std/web.kl")),
 ];
 

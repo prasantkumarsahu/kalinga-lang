@@ -1,0 +1,70 @@
+import "std/json"
+
+fn show_error(text: str) {
+    match Json.parse(text) {
+        Ok(j) => println("parsed", j)
+        Err(e) => println(e)
+    }
+}
+
+fn kind(j: Json) -> str {
+    return match j.value {
+        Null => "null"
+        Bool(_) => "bool"
+        Int(_) => "int"
+        Float(_) => "float"
+        Text(_) => "text"
+        List(_) => "list"
+        Object(_) => "object"
+    }
+}
+
+fn main() {
+    // Reading.
+    text = " {{\"user\": {{\"name\": \"Asha\", \"age\": 20}},\n \"tags\": [\"a\", \"b\"], \"ok\": true, \"none\": null, \"pi\": 3.25, \"big\": 1e3}} "
+    doc = Json.parse(text).unwrap()
+    println(doc)
+    println(doc.get("user")?.get("name")?.as_text())
+    println(doc.get("user")?.get("age")?.as_int(), doc.get("pi")?.as_float(), doc.get("big")?.as_int())
+    println(doc.get("pi")?.as_int(), doc.get("ok")?.as_bool(), doc.get("none")?.is_null())
+    println(doc.get("tags")?.at(1), doc.get("tags")?.at(2) == none, doc.get("tags")?.at(-1) == none)
+    println(doc.get("missing")?.get("more") == none, doc.at(0) == none, doc.get("ok")?.as_text() == none)
+    println(doc.get("tags")?.as_list(), doc.get("user")?.as_object()?.keys())
+
+    // Each kind of value, alone.
+    for s in ["null", "true", "false", "0", "-12", "2.0", "-0.5e-2", "\"hi\"", "[]", "{{}}", "[[], {{\"a\": []}}]"] {
+        j = Json.parse(s).unwrap()
+        println(kind(j), j)
+    }
+    println(kind(Json.parse("123456789012345678901234567890").unwrap()))
+
+    // Escapes.
+    esc = Json.parse("\"a\\n\\t\\\\\\\"\\/\\u0041\\u00e9\\ud83d\\ude00\\ud800!\"").unwrap()
+    println(esc.as_text())
+    println(Json.from_text("q\" b\\ n\n t\t " + chr(1) + chr(31) + " é"))
+    println(Json.parse(esc.as_str()).unwrap() == esc)
+
+    // Building and writing.
+    made = Json.from_object({
+        "name": Json.from_text("Ravi"),
+        "scores": Json.from_list([Json.from_int(1), Json.from_float(2.5), Json.from_float(3.0)]),
+        "empty": Json.from_list([]),
+        "extra": Json.from_object({}),
+        "nothing": Json.null(),
+        "on": Json.from_bool(false),
+        "inf": Json.from_float(Math.INF),
+    })
+    println(made)
+    println(made.pretty())
+    println(Json.parse(made.pretty()).unwrap() == Json.parse(made.as_str()).unwrap())
+
+    // What is wrong, and where.
+    for s in ["", "[1,", "[1 2]", "[1,]", "{{\"a\" 1}}", "{{a: 1}}", "{{\"a\": 1,}}", "tru", "01", "1.", "1e", "-", "+1", "\"abc", "\"a\nb\"", "\"\\x\"", "\"\\u12g4\"", "[1]\n\n  x", "nullx"] {
+        show_error(s)
+    }
+    var deep = ""
+    for _ in 0..5000 {
+        deep += "["
+    }
+    show_error(deep)
+}

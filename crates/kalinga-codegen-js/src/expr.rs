@@ -121,14 +121,17 @@ impl Gen<'_> {
     }
 
     /// A value read without copying it, for reading a part of it or calling a method that
-    /// does not change it: variables, `self.field` and struct fields or array elements of
-    /// those are read in place.
+    /// does not change it: variables, fields and array elements are read in place.
     pub(crate) fn recv(&self, e: &TExpr) -> String {
         match &e.kind {
             TExprKind::Local(name) | TExprKind::SharedLocal(name) => jid(name),
             TExprKind::SelfField { field, wrapped: false } => format!("this.{}", field),
             TExprKind::StructSelf => "this".into(),
             TExprKind::Field { recv, field } if matches!(recv.ty, Type::Struct(..)) => {
+                format!("{}.{}", self.recv(recv), field)
+            }
+            TExprKind::Field { recv, field } if matches!(&recv.ty, Type::Class(c) | Type::Generic(c, _) if !self.m.is_wrapped_field(c, field)) =>
+            {
                 format!("{}.{}", self.recv(recv), field)
             }
             TExprKind::Index { base, index } if matches!(base.ty, Type::Array(_)) => {

@@ -32,7 +32,7 @@ The rules so far:
   [Language Reference](26-reference.md).
 - The built-in functions and methods, and the `Math`, `Random`, `Time`, `Thread` and
   `Async` libraries, and the standard modules (`std/math2d`, `std/fs`, `std/game`, and
-  `std/reactive` from 0.6): what is there stays, with the same signatures.
+  `std/reactive` from 0.6, and `std/json` and `std/http` from 0.9): what is there stays, with the same signatures.
 - The `kalinga` and `utkal` commands and their options, and the `utkal.toml` format.
 
 ## What may still change

@@ -11,7 +11,7 @@ files with a `fn main()`. It has classes
 with inheritance and interfaces, generics with bounds, enums with `match`, value-type
 structs with operators, optionals instead of null, `Result` and `?` instead of exceptions,
 lambdas, tuples, threads, async, and a standard library (`Math`, `Random`, `Time`,
-`std/fs`, `std/reactive`, `std/web`, `std/math2d`, `std/game`). Memory is managed by reference
+`std/fs`, `std/json`, `std/http`, `std/reactive`, `std/web`, `std/math2d`, `std/game`). Memory is managed by reference
 counting; there is no garbage collector.
 
 It borrows syntax from Swift, Kotlin and Rust, but it is its own language. Most mistakes come
@@ -362,7 +362,8 @@ Read these when the task needs more than the rules above:
   Read it before using a construct you have not seen above, and when a compiler error
   surprises you.
 - `references/standard-library.md`: `Math`, `Random`, `Time`, threads (`Thread`,
-  `Channel`, `Shared`), async, files (`std/fs`), 2D math (`std/math2d`), reactive values
+  `Channel`, `Shared`), async, files (`std/fs`), JSON (`std/json`), HTTP
+  (`std/http`), 2D math (`std/math2d`), reactive values
   (`std/reactive`), web pages (`std/web`, web builds, `js { }` externs), tests (`test fn`),
   modules and packages, and Rust interop.
 - `references/examples.md`: complete idiomatic programs (inheritance, structs with

@@ -198,11 +198,11 @@ An animation asks for the next frame at the end of each one.
 
 ## HTTP
 
-`Http.get(url)`, `Http.post(url, body)` and `Http.send(method, url, body, headers)` (with
-`Method.Get`, `Post`, `Put`, `Patch`, `Delete`, `Head` or `Options`) are
-`async` and give `Result<Response, str>`. The error is a network failure; a response of any
-status, 404 included, is `Ok`. A `Response` has the fields `status` and `text`, and the
-methods `ok()` (status 200 to 299) and `header(name)` (`str?`).
+`std/web` brings in [`std/http`](15-standard-library.md#http-stdhttp), the same requests
+native programs make: `Http.get(url)`, `Http.post(url, body)` and
+`Http.send(method, url, body, headers)` are `async` and give `Result<Response, str>`. The
+error is a network failure; a response of any status, 404 included, is `Ok`. For JSON, read
+`r.text` with [`std/json`](15-standard-library.md#json-stdjson).
 
 ```kalinga
 import "std/web"

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Standard library
+- **`std/json`**: reads and writes JSON, natively and on the web.
+  `doc.get("user")?.get("name")?.as_text()`, with errors that say the line and
+  column. See [Standard Library](docs/15-standard-library.md#json-stdjson).
+- **`std/http`**: `Http.get`, `Http.post` and `Http.send` in native programs too, over HTTPS
+  as well. The first build downloads a crate. `std/web` now takes its `Http`, `Method` and
+  `Response` from here. See [Standard Library](docs/15-standard-library.md#http-stdhttp).
+
+### Changed
+- `Response.headers` is a `{str: str}` map by lowercase name; it was an opaque `JsHeaders`.
+
+### Fixed
+- Reading one item of an array, map or string in a field (`self.items[i]`), a slice of it
+  or its `len` copied all of it each time, which made loops over a class's own array very
+  slow.
+
 ## 0.8.0
 
 **Filling the gaps.** Optional chaining, tuples in `match`, generic classes that inherit, and

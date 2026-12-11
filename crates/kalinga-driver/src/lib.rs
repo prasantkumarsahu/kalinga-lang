@@ -248,7 +248,14 @@ impl<'a> Loader<'a> {
         self.units.file_unit.push(unit.clone());
         self.units.file_aliases.push(Default::default());
         let tokens = lexer::lex(&self.map.files[id as usize].1, id)?;
-        let parsed = parser::parse(tokens)?;
+        let mut parsed = parser::parse(tokens)?;
+        // A standard module for both targets: in a native build, its `js { }` functions are
+        // the ones of the same names in its Rust file.
+        if self.backend == Some(Backend::Native) && unit.starts_with("std_") && !parsed.rust_files.is_empty() {
+            for x in &mut parsed.extern_fns {
+                x.js = None;
+            }
+        }
         let wrong_target = self.target_errors(&parsed, &unit);
         if !wrong_target.is_empty() {
             return Err(Failure::Program(wrong_target));

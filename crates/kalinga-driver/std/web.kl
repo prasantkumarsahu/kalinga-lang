@@ -1,9 +1,11 @@
 // The browser, for web builds (`kalinga build --web`). Use with `import "std/web"`.
 //
-// Low-level building blocks only: elements of the page, events, timers, HTTP requests,
-// storage, the address bar and the window. Elements, events and listeners are small
-// handles: copies of one are the same thing on the page. This module does not depend on
-// any other; frameworks (components, routers) belong in packages built on top of it.
+// Low-level building blocks only: elements of the page, events, timers, storage, the
+// address bar and the window, with HTTP requests from `std/http`. Elements, events and
+// listeners are small handles: copies of one are the same thing on the page. Frameworks
+// (components, routers) belong in packages built on top of it.
+
+import "std/http"
 
 /// A node of the page (an element or a text node), for your own `js { }` code.
 extern type JsNode
@@ -11,8 +13,6 @@ extern type JsNode
 extern type JsEvent
 /// What `removeEventListener` needs to undo an `on`.
 extern type JsListener
-/// An HTTP response's headers.
-extern type JsHeaders
 
 /// The kinds of events `on` listens for; `Other("name")` for any other event.
 enum EventKind {
@@ -164,17 +164,6 @@ enum MouseButton {
     Right
     /// The back and forward buttons some mice have (3, 4).
     Other(number: int)
-}
-
-/// An HTTP method, for `Http.send`.
-enum Method {
-    Get
-    Post
-    Put
-    Patch
-    Delete
-    Head
-    Options
 }
 
 /// An element (or text node) of the page.
@@ -487,47 +476,6 @@ struct Frame {
     }
 }
 
-/// The answer to an HTTP request.
-struct Response {
-    /// `200`, `404`, ...
-    status: int
-    /// The body as text.
-    text: str
-    headers: JsHeaders
-
-    /// Whether the status is a success (200 to 299).
-    fn ok() -> bool {
-        return self.status >= 200 && self.status < 300
-    }
-
-    /// A header's value, or `none`.
-    fn header(name: str) -> str? {
-        return web_header(self.headers, name)
-    }
-}
-
-/// HTTP requests (`fetch`). The error of the `Result` is a network failure; a response
-/// with any status, including 404, is `Ok`.
-class Http {
-    /// `GET url`.
-    static async fn get(url: str) -> Result<Response, str> {
-        return await Http.send(Method.Get, url, "", {})
-    }
-
-    /// `POST url` with `body`.
-    static async fn post(url: str, body: str) -> Result<Response, str> {
-        return await Http.send(Method.Post, url, body, {})
-    }
-
-    /// Any request: `Http.send(Method.Put, url, body, {"Content-Type": "application/json"})`;
-    /// `body` is left out when it is empty.
-    static async fn send(method: Method, url: str, body: str, headers: {str: str}) -> Result<Response, str> {
-        answer = await web_fetch(web_method_name(method), url, body, headers)
-        reply = answer?
-        return Ok(Response(web_res_status(reply), web_res_text(reply), web_res_headers(reply)))
-    }
-}
-
 /// Text saved in the browser (`localStorage`), kept after the page is closed.
 class Storage {
     static fn get(key: str) -> str? {
@@ -817,18 +765,6 @@ fn web_key_of(name: str) -> Key {
     return Key.Other(name)
 }
 
-fn web_method_name(method: Method) -> str {
-    return match method {
-        Method.Get => "GET"
-        Method.Post => "POST"
-        Method.Put => "PUT"
-        Method.Patch => "PATCH"
-        Method.Delete => "DELETE"
-        Method.Head => "HEAD"
-        Method.Options => "OPTIONS"
-    }
-}
-
 extern fn web_trigger(n: JsNode, kind: str) = js {
     if (kind === "click" && typeof n.click === "function") n.click();
     else n.dispatchEvent(new Event(kind, { bubbles: true }));
@@ -866,25 +802,6 @@ extern fn web_cancel_timer(id: int) = js { clearTimeout(id); clearInterval(id); 
 extern fn web_frame(f: fn(float)) -> int = js { const g = $kl.guard(f); return requestAnimationFrame((t) => g(t / 1000)); }
 extern fn web_cancel_frame(id: int) = js { cancelAnimationFrame(id); }
 
-extern fn web_fetch(method: str, url: str, body: str, headers: {str: str}) -> Async<Result<JsNode, str>> = js {
-    const h = {};
-    for (const k of headers.keys()) h[k] = headers.m.get(k);
-    const init = { method, headers: h };
-    if (body !== "") init.body = body;
-    return $kl.lazy(async () => {
-        try {
-            const r = await fetch(url, init);
-            return $kl.ok({ status: r.status, text: await r.text(), headers: r.headers });
-        } catch (e) {
-            return $kl.err("network error: " + (e && e.message ? e.message : String(e)));
-        }
-    });
-}
-
-extern fn web_res_status(r: JsNode) -> int = js { return r.status; }
-extern fn web_res_text(r: JsNode) -> str = js { return r.text; }
-extern fn web_res_headers(r: JsNode) -> JsHeaders = js { return r.headers; }
-extern fn web_header(h: JsHeaders, name: str) -> str? = js { return h.get(name); }
 extern fn web_storage_get(key: str) -> str? = js { return localStorage.getItem(key); }
 extern fn web_storage_set(key: str, value: str) = js { localStorage.setItem(key, value); }
 extern fn web_storage_remove(key: str) = js { localStorage.removeItem(key); }
