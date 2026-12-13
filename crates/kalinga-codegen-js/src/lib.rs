@@ -21,7 +21,7 @@ mod reach;
 mod stmt;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use kalinga_sema::tast::TypedProgram;
 use kalinga_sema::{Model, Type};
@@ -47,6 +47,7 @@ pub fn generate(prog: &Program, model: &Model, typed: &TypedProgram, target: &Ta
         shared: RefCell::new(HashSet::new()),
         in_async: Cell::new(false),
         block_on: Cell::new(false),
+        showers: RefCell::default(),
         used_block_on: Cell::new(false),
     };
     g.program(prog)
@@ -67,6 +68,11 @@ struct Gen<'a> {
     in_async: Cell<bool>,
     /// Writing `main`, where `Async.run` may wait for async code.
     block_on: Cell<bool>,
+    /// How to print a value of each type parameter in scope: the JavaScript for its printing
+    /// function. Types are gone when the program runs, and JavaScript cannot tell `2.0` from
+    /// `2`, so generic functions and methods take these as extra arguments (`$s_T`) and
+    /// generic objects and structs keep them.
+    showers: RefCell<HashMap<String, String>>,
     /// `main` used `Async.run`, so it has to be an async function.
     used_block_on: Cell<bool>,
 }
@@ -82,6 +88,14 @@ impl Gen<'_> {
     fn temp(&self) -> String {
         self.fresh.set(self.fresh.get() + 1);
         format!("$t{}", self.fresh.get())
+    }
+
+    /// Runs `write` with `showers` in scope (see [`Gen::showers`]).
+    fn with_showers<R>(&self, showers: HashMap<String, String>, write: impl FnOnce() -> R) -> R {
+        let outer = self.showers.replace(showers);
+        let r = write();
+        self.showers.replace(outer);
+        r
     }
 
     /// A JavaScript function that prints a value of type `t` the Kalinga way.
@@ -101,7 +115,15 @@ impl Gen<'_> {
             }
             Type::Result(a, b) => format!("$kl.sRes({}, {})", self.shower(a), self.shower(b)),
             Type::Class(_) | Type::Interface(..) | Type::Generic(..) | Type::Struct(..) => "$kl.sObj".into(),
-            Type::Enum(name, _) => format!("show${}", name),
+            Type::Enum(name, args) if args.is_empty() => format!("show${}", name),
+            Type::Enum(name, args) => {
+                format!(
+                    "((v) => show${}(v, {}))",
+                    name,
+                    args.iter().map(|a| self.shower(a)).collect::<Vec<_>>().join(", ")
+                )
+            }
+            Type::Param(p) => self.showers.borrow().get(p).cloned().unwrap_or_else(|| "$kl.sAny".into()),
             Type::Func(..) => "$kl.sFn".into(),
             _ => "$kl.sAny".into(),
         }

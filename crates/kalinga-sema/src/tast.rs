@@ -190,13 +190,14 @@ pub enum Callee {
     StructNew { strukt: String, targs: Vec<Type> },
     /// `Type.method(...)` for a `static fn` of a class or struct (`targs` for a generic struct).
     Static { owner: String, name: String, targs: Vec<Type> },
-    /// `self.method(...)` inside a class.
-    SelfMethod(String),
+    /// `self.method(...)` inside a class. `targs` are the type arguments of a method with
+    /// type parameters of its own (here, and for `SuperMethod` and `Method`).
+    SelfMethod { name: String, targs: Vec<Type> },
     /// `super.method(...)`; `owner` defines the body that runs.
-    SuperMethod { owner: String, name: String },
+    SuperMethod { owner: String, name: String, targs: Vec<Type> },
     /// A method of an object; `dispatch` is the Rust trait to call it through, for base-class
     /// and interface references.
-    Method { recv: Box<TExpr>, name: String, dispatch: Option<String> },
+    Method { recv: Box<TExpr>, name: String, dispatch: Option<String>, targs: Vec<Type> },
     /// A struct method that does not change the struct.
     StructMethod { recv: Box<TExpr>, name: String },
     /// `Ok(value)` / `Ok()`.

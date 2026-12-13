@@ -330,7 +330,20 @@ impl Gen<'_> {
     }
 
     fn call(&self, callee: &Callee, args: &[TExpr]) -> String {
-        let a = self.exprs(args);
+        let mut a = self.exprs(args);
+        if let Callee::Function { targs, .. }
+        | Callee::New { targs, .. }
+        | Callee::StructNew { targs, .. }
+        | Callee::Static { targs, .. }
+        | Callee::SelfMethod { targs, .. }
+        | Callee::SuperMethod { targs, .. }
+        | Callee::Method { targs, .. } = callee
+        {
+            for t in targs {
+                a += if a.is_empty() { "" } else { ", " };
+                a += &self.shower(t);
+            }
+        }
         match callee {
             Callee::Function { name, .. } => format!("{}({})", fn_id(name), a),
             Callee::Extern { path } => match (path.strip_prefix("__x_"), std_glue(path)) {
@@ -342,8 +355,8 @@ impl Gen<'_> {
             Callee::New { class, .. } => format!("{}.$new({})", type_id(class), a),
             Callee::StructNew { strukt, .. } => format!("new {}({})", type_id(strukt), a),
             Callee::Static { owner, name, .. } => format!("{}.{}({})", type_id(owner), method_id(name), a),
-            Callee::SelfMethod(name) => format!("this.{}({})", method_id(name), a),
-            Callee::SuperMethod { owner, name } => {
+            Callee::SelfMethod { name, .. } => format!("this.{}({})", method_id(name), a),
+            Callee::SuperMethod { owner, name, .. } => {
                 let sep = if a.is_empty() { "" } else { ", " };
                 format!("{}.prototype.{}.call(this{}{})", type_id(owner), method_id(name), sep, a)
             }

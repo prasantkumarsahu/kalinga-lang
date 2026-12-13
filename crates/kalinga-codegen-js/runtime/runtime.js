@@ -146,7 +146,7 @@ const $kl = (() => {
   const sB = (b) => String(b);
   const sS = (s) => s;
   const sV = () => "";
-  /** A value of a type parameter: its type is not known here, so numbers print as ints when whole. */
+  /** A value whose type the compiler does not know: whole numbers print as ints, tuples as arrays. */
   function sAny(v) {
     if (v === null) return "none";
     if (v === undefined) return "";

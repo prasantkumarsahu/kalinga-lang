@@ -1,0 +1,16 @@
+[2.0]; [2.0, 2.0] (2.0, 1.0) and {k: 2.0}
+[(1, 2.0)]; [(1, 2.0), (1, 2.0)] ((1, 2.0), 1.0) and {k: (1, 2.0)}
+[3]; [3, 3] (3, 1.0) and {k: 3} [s]; [s, s] (s, 1.0) and {k: s}
+1.0; 2.5 Crate(value: 1.0, more: []) 4.0 none
+Shelf(items: [1.0, 2.0], extra: none, note: n) 1.0 first is 1.0 1.0 and (7.0, 8) lazy 1.0
+Shelf(items: [(1.0, 2)], extra: none, note: n) Shelf(items: [Shelf(items: [5.0], extra: none, note: n)], extra: none, note: n)
+Pairs(items: [(1.0, (2.0, 3))], extra: none, note: n, b: (2.0, 3)) (2.0, 3) in (1.0, (2.0, 3)) first is (2.0, 3) in (1.0, (2.0, 3)) pairs (1.0, (2.0, 3)) and [4.0]
+Pairs(items: [(1.0, 2)], extra: none, note: n, b: 2) pairs (1.0, 2) and [6.0] first is 2 in (1.0, 2)
+Floats(items: [1.0, 2.0], extra: none, note: n) 1.0 and 9.0 1.0 first is 1.0 1.0
+[1.0, 2.0] then 3.0 slow [5.0]
+each 1.0 <[1.0]> <(2.0, 3)> each 4 <[4]>
+Crate(value: 2.0, more: [1.0]) Crate(value: 1.0, more: [1.0]) Crate(value: (3.0, 4), more: [(3.0, 4)]) got 2.0
+named 1.0 now 6.0 named 6.0 Named(value: 6.0) soon 6.0
+Node(Leaf, 1.0, Node(Leaf, 1.0, Leaf)) Node(Leaf, (1.0, 2), Node(Leaf, (1.0, 2), Leaf))
+Both(1.0, (2.0, x)) One(1.0) [One(1.0)] {e: Both(1.0, (2.0, x))}
+Holder(box: Crate(value: 1.0, more: [2.0]), tree: Node(Leaf, (3.0, 4), Node(Leaf, (3.0, 4), Leaf)))

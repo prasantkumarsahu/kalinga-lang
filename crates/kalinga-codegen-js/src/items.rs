@@ -1,5 +1,6 @@
 //! Top-level items: enums, structs, classes, functions, constants and `main`.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use kalinga_sema::tast::TBody;
@@ -53,7 +54,8 @@ impl Gen<'_> {
                 self.main_decl(&mut out, b);
                 continue;
             }
-            let _ = writeln!(out, "\nfunction {}({}) {{\n{}}}", fn_id(&f.name), params(&b.sig), self.body(b, 1));
+            let body = self.with_showers(passed(&f.tparams), || self.body(b, 1));
+            let _ = writeln!(out, "\nfunction {}({}) {{\n{}}}", fn_id(&f.name), all_params(&b.sig, &f.tparams), body);
         }
         self.statics(&mut out, prog);
         if self.tests {
@@ -146,13 +148,16 @@ impl Gen<'_> {
     /// `show$Name(v)` for every enum: `Circle(2.0)`, `Empty`.
     fn enum_show(&self, out: &mut String, name: &str) {
         let info = &self.m.enums[name];
-        let _ = writeln!(out, "\nfunction show${}(v) {{", name);
+        let mut args = vec!["v".to_string()];
+        args.extend(info.tparams.iter().map(|t| shower_param(t)));
+        let _ = writeln!(out, "\nfunction show${}({}) {{", name, args.join(", "));
         for (v, fields) in &info.variants {
             if fields.is_empty() {
                 continue;
             }
-            let shows: Vec<String> =
-                fields.iter().enumerate().map(|(i, (_, t))| self.show(&format!("v.f[{}]", i), t)).collect();
+            let shows: Vec<String> = self.with_showers(passed(&info.tparams), || {
+                fields.iter().enumerate().map(|(i, (_, t))| self.show(&format!("v.f[{}]", i), t)).collect()
+            });
             let _ = writeln!(
                 out,
                 "  if (v.t === {}) return {} + {} + \")\";",
@@ -192,16 +197,28 @@ impl Gen<'_> {
     /// A struct: a class with its fields, copies, printing, comparison, methods and
     /// operators.
     fn struct_decl(&self, out: &mut String, name: &str) {
+        let tparams = &self.m.structs[name].tparams;
+        self.with_showers(tparams.iter().map(|t| (t.clone(), format!("this.{}", shower_param(t)))).collect(), || {
+            self.struct_items(out, name);
+        });
+    }
+
+    fn struct_items(&self, out: &mut String, name: &str) {
         let info = &self.m.structs[name];
         let fields: Vec<&String> = info.fields.iter().map(|(f, _)| f).collect();
         let names: Vec<String> = fields.iter().map(|f| jid(f)).collect();
         let _ = writeln!(out, "\nclass {} {{", type_id(name));
-        let _ = writeln!(out, "  constructor({}) {{", names.join(", "));
+        let showers: Vec<String> = info.tparams.iter().map(|t| shower_param(t)).collect();
+        let _ = writeln!(out, "  constructor({}) {{", [names.clone(), showers.clone()].concat().join(", "));
         for (f, n) in fields.iter().zip(&names) {
             let _ = writeln!(out, "    this.{} = {};", f, n);
         }
+        for s in &showers {
+            let _ = writeln!(out, "    this.{s} = {s};");
+        }
         out.push_str("  }\n");
-        let copies: Vec<String> = fields.iter().map(|f| format!("$kl.clone(this.{})", f)).collect();
+        let mut copies: Vec<String> = fields.iter().map(|f| format!("$kl.clone(this.{})", f)).collect();
+        copies.extend(showers.iter().map(|s| format!("this.{}", s)));
         let _ = writeln!(out, "  __clone() {{\n    return new {}({});\n  }}", type_id(name), copies.join(", "));
         if self.m.struct_has(name, &Bound::Show) {
             out.push_str("  __show() {\n    return this.$as_str();\n  }\n");
@@ -223,12 +240,16 @@ impl Gen<'_> {
                 continue;
             };
             let stat = if m.is_static { "static " } else { "" };
-            let mut body = self.body(b, 2);
+            // A `static fn` has no struct to find them in.
+            let given: &[String] = if m.is_static { &info.tparams } else { &[] };
+            let mut body =
+                if m.is_static { self.with_showers(passed(given), || self.body(b, 2)) } else { self.body(b, 2) };
             if b.is_async && !m.is_static {
                 // The job works on a copy of the struct, taken now.
                 body = format!("    return (function () {{\n{}    }}).call($kl.clone(this));\n", body);
             }
-            let _ = writeln!(out, "  {}{}({}) {{\n{}  }}", stat, method_id(&meth.name), params(&m.sig), body);
+            let ps = all_params(&m.sig, given);
+            let _ = writeln!(out, "  {}{}({}) {{\n{}  }}", stat, method_id(&meth.name), ps, body);
         }
         let mut generated: Vec<&String> = info.generated.iter().collect();
         generated.sort();
@@ -263,23 +284,82 @@ impl Gen<'_> {
         parts.join(" + ")
     }
 
+    /// Every type parameter an object of class `cname` can meet, its own and those of its
+    /// base classes and interfaces: (the owner, the parameter, its type in `cname`'s terms).
+    fn object_params(&self, cname: &str) -> Vec<(String, String, Type)> {
+        let mut out = vec![];
+        let mut add = |owner: &str, tparams: &[String], types: Vec<Type>| {
+            out.extend(tparams.iter().zip(types).map(|(p, t)| (owner.to_string(), p.clone(), t)));
+        };
+        for a in self.m.ancestors(cname) {
+            let up = self.m.ancestor_bindings(cname, &a);
+            let tparams = &self.m.classes[&a].tparams;
+            let own = |t: &String| up.get(t).cloned().unwrap_or_else(|| Type::Param(t.clone()));
+            add(&a, tparams, tparams.iter().map(own).collect());
+        }
+        for i in self.m.all_interfaces(cname) {
+            add(&i, &self.m.interfaces[&i].tparams, self.m.class_iface_args(cname, &i).unwrap_or_default());
+        }
+        out
+    }
+
     fn class(&self, out: &mut String, cname: &str) {
+        let tparams = &self.m.classes[cname].tparams;
+        self.with_showers(kept(cname, tparams), || self.class_items(out, cname));
+        // Interface default methods the class does not define.
+        for iname in self.m.all_interfaces(cname) {
+            let iface = &self.m.interfaces[&iname];
+            for (mname, sig) in &iface.methods {
+                if self.m.find_method(cname, mname).is_some() {
+                    continue;
+                }
+                let Some(b) = self.t.iface_methods.get(&(iname.clone(), mname.clone())) else { continue };
+                let own = iface.generic_methods.get(mname).map(|g| g.tparams.as_slice()).unwrap_or_default();
+                let mut showers = kept(&iname, &iface.tparams);
+                showers.extend(passed(own));
+                let _ = writeln!(
+                    out,
+                    "{}.prototype.{} = function ({}) {{\n{}}};",
+                    type_id(cname),
+                    method_id(mname),
+                    all_params(sig, own),
+                    self.with_showers(showers, || self.body(b, 1))
+                );
+            }
+        }
+    }
+
+    fn class_items(&self, out: &mut String, cname: &str) {
         let info = &self.m.classes[cname];
         let ext = info.parent.as_ref().map_or(String::new(), |p| format!(" extends {}", type_id(p)));
         let _ = writeln!(out, "\nclass {}{} {{", type_id(cname), ext);
         // Construction: fields get their defaults (base classes first), then `init` runs.
         let ctor = self.m.find_init(cname);
         let ctor_params = ctor.as_ref().map(|(_, s)| params(s)).unwrap_or_default();
-        let _ = writeln!(
-            out,
-            "  static $new({}) {{\n    const o = new {}();\n    o.__defaults();",
-            ctor_params,
-            type_id(cname)
-        );
+        let showers: Vec<String> = info.tparams.iter().map(|t| shower_param(t)).collect();
+        let mut new_params: Vec<String> = showers.clone();
+        if !ctor_params.is_empty() {
+            new_params.insert(0, ctor_params.clone());
+        }
+        let _ = writeln!(out, "  static $new({}) {{\n    const o = new {}();", new_params.join(", "), type_id(cname));
+        let known = self.object_params(cname);
+        if !known.is_empty() {
+            let _ = writeln!(out, "    o.__types({});", showers.join(", "));
+        }
+        out.push_str("    o.__defaults();\n");
         if let Some((owner, _)) = &ctor {
             let _ = writeln!(out, "    o.__init_{}({});", owner, ctor_params);
         }
         out.push_str("    return o;\n  }\n");
+        if !known.is_empty() {
+            let _ = writeln!(out, "  __types({}) {{", showers.join(", "));
+            self.with_showers(passed(&info.tparams), || {
+                for (owner, p, t) in &known {
+                    let _ = writeln!(out, "    this.{} = {};", kept_name(owner, p), self.shower(t));
+                }
+            });
+            out.push_str("  }\n");
+        }
         out.push_str("  __defaults() {\n");
         if info.parent.is_some() {
             out.push_str("    super.__defaults();\n");
@@ -301,7 +381,11 @@ impl Gen<'_> {
                 let _ =
                     writeln!(out, "  static {}({}) {{\n{}  }}", method_id(&meth.name), params(&b.sig), self.body(b, 2));
             } else if let Some(Some(b)) = self.t.methods.get(&key) {
-                let _ = writeln!(out, "  {}({}) {{\n{}  }}", method_id(&meth.name), params(&b.sig), self.body(b, 2));
+                let mut showers = kept(cname, &info.tparams);
+                showers.extend(passed(&meth.tparams));
+                let body = self.with_showers(showers, || self.body(b, 2));
+                let ps = all_params(&b.sig, &meth.tparams);
+                let _ = writeln!(out, "  {}({}) {{\n{}  }}", method_id(&meth.name), ps, body);
             }
         }
         let mut generated: Vec<&String> = info.generated.iter().collect();
@@ -319,23 +403,6 @@ impl Gen<'_> {
             out.push_str("  __cmp(o) {\n    return this === o ? 0 : Math.sign(this.$compare(o));\n  }\n");
         }
         out.push_str("}\n");
-        // Interface default methods the class does not define.
-        for iname in self.m.all_interfaces(cname) {
-            for (mname, sig) in &self.m.interfaces[&iname].methods {
-                if self.m.find_method(cname, mname).is_some() {
-                    continue;
-                }
-                let Some(b) = self.t.iface_methods.get(&(iname.clone(), mname.clone())) else { continue };
-                let _ = writeln!(
-                    out,
-                    "{}.prototype.{} = function ({}) {{\n{}}};",
-                    type_id(cname),
-                    method_id(mname),
-                    params(sig),
-                    self.body(b, 1)
-                );
-            }
-        }
     }
 
     /// `(params) { body }` of a method the compiler writes for a class listing `Show`, `Eq`
@@ -366,6 +433,32 @@ impl Gen<'_> {
 /// Parameter names of a signature.
 fn params(sig: &Signature) -> String {
     sig.params.iter().map(|(n, _)| jid(n)).collect::<Vec<_>>().join(", ")
+}
+
+/// The parameter holding the printing function of type parameter `t` (see `Gen::showers`).
+fn shower_param(t: &str) -> String {
+    format!("$s_{}", t)
+}
+
+/// Parameter names of a generic function or method: its own, then the printing functions.
+fn all_params(sig: &Signature, tparams: &[String]) -> String {
+    let own = sig.params.iter().map(|(n, _)| jid(n));
+    own.chain(tparams.iter().map(|t| shower_param(t))).collect::<Vec<_>>().join(", ")
+}
+
+/// The printing functions given as parameters.
+fn passed(tparams: &[String]) -> HashMap<String, String> {
+    tparams.iter().map(|t| (t.clone(), shower_param(t))).collect()
+}
+
+/// The member of an object that keeps the printing function of `owner`'s parameter `t`.
+fn kept_name(owner: &str, t: &str) -> String {
+    format!("$s_{}_{}", owner, t)
+}
+
+/// The printing functions an object keeps for the code of the class or interface `owner`.
+fn kept(owner: &str, tparams: &[String]) -> HashMap<String, String> {
+    tparams.iter().map(|t| (t.clone(), format!("this.{}", kept_name(owner, t)))).collect()
 }
 
 /// `this.a === o.a && $kl.eq(this.b, o.b)`.

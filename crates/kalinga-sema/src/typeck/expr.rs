@@ -567,7 +567,7 @@ impl Checker<'_> {
         let parent = self.m.classes[&class].parent.as_deref().unwrap_or_default();
         let up = self.m.ancestor_bindings(&class, parent);
         let generics = self.m.method_generics(parent, name).map(|g| g.subst(&up));
-        let callee = Callee::SuperMethod { owner, name: name.to_string() };
+        let callee = Callee::SuperMethod { owner, name: name.to_string(), targs: vec![] };
         self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 }
