@@ -17,6 +17,9 @@
 - Reading one item of an array, map or string in a field (`self.items[i]`), a slice of it
   or its `len` copied all of it each time, which made loops over a class's own array very
   slow.
+- In a web build, values in generic code print as they do natively: `2.0` instead of `2`
+  and `(1, 2.0)` instead of `[1, 2]`, in generic functions, classes, structs, enums and
+  methods.
 
 ## 0.8.0
 

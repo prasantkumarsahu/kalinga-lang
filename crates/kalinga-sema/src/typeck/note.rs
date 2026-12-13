@@ -88,7 +88,7 @@ impl Checker<'_> {
                 Some(Symbol::Type(owner.clone()))
             }
             Callee::Static { owner, .. } | Callee::SuperMethod { owner, .. } => member(owner.clone()),
-            Callee::SelfMethod(_) => {
+            Callee::SelfMethod { .. } => {
                 cx.class.as_ref().and_then(|c| self.m.find_method(c, name)).and_then(|(o, _)| member(o))
             }
             Callee::Method { recv, .. } => self.method_owner(&recv.ty, name).and_then(member),

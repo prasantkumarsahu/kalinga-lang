@@ -362,15 +362,15 @@ impl Gen<'_> {
             Callee::Static { owner, name, targs } => {
                 format!("{{ {}{}{}::__s_{}({}) }}", binds, owner, self.turbofish(targs), name, names)
             }
-            Callee::SelfMethod(name) if self.me.get() == Me::Object => {
+            Callee::SelfMethod { name, .. } if self.me.get() == Me::Object => {
                 format!("{{ {}let __t = __me.borrow_mut().{}({}); __t }}", binds, rid(name), names)
             }
-            Callee::SuperMethod { owner, name } if self.me.get() == Me::Object => {
+            Callee::SuperMethod { owner, name, .. } if self.me.get() == Me::Object => {
                 format!("{{ {}let __t = __me.borrow_mut().__{}__{}({}); __t }}", binds, owner, name, names)
             }
-            Callee::SelfMethod(name) => format!("{{ {}self.{}({}) }}", binds, rid(name), names),
-            Callee::SuperMethod { owner, name } => format!("{{ {}self.__{}__{}({}) }}", binds, owner, name, names),
-            Callee::Method { recv, name, dispatch } => {
+            Callee::SelfMethod { name, .. } => format!("{{ {}self.{}({}) }}", binds, rid(name), names),
+            Callee::SuperMethod { owner, name, .. } => format!("{{ {}self.__{}__{}({}) }}", binds, owner, name, names),
+            Callee::Method { recv, name, dispatch, .. } => {
                 let (setup, r) = self.receiver(recv);
                 let call = match dispatch {
                     Some(tr) => {

@@ -1,0 +1,201 @@
+// Values print by their types in generic code, too: `2.0` stays `2.0`, a tuple `(1, 2.0)`.
+interface Store<T> {
+    fn first() -> T
+
+    fn describe() -> str {
+        return "first is " + self.label()
+    }
+
+    fn label() -> str
+}
+
+interface Mapper {
+    fn each<R: Show>(x: R) -> str {
+        return "each {x} " + self.wrap([x])
+    }
+
+    fn wrap<R: Show>(x: R) -> str
+}
+
+class Shelf<T: Show> : Show, Store<T> {
+    var items: [T]
+    extra: T?
+    note: str = "n"
+
+    init(items: [T]) {
+        self.items = items
+        self.extra = none
+    }
+
+    override fn first() -> T {
+        return self.items[0]
+    }
+
+    override fn label() -> str {
+        return "{self.items[0]}"
+    }
+
+    fn pair<R: Show>(r: R) -> str {
+        return show_pair(self.items[0], r)
+    }
+
+    fn lazy() -> fn() -> str {
+        x = self.items[0]
+        return fn() => "lazy {x}"
+    }
+
+    async fn later<R: Show>(r: R) -> str {
+        await Time.wait(0.0)
+        return "{self.items} then {r}"
+    }
+}
+
+class Pairs<A: Show, B: Show> : Shelf<(A, B)> {
+    b: B
+
+    init(a: A, b: B) {
+        super([(a, b)])
+        self.b = b
+    }
+
+    override fn label() -> str {
+        return "{self.b} in " + super.label()
+    }
+
+    override fn pair<Q: Show>(r: Q) -> str {
+        return "pairs " + super.pair([r])
+    }
+}
+
+class Floats : Shelf<float> {
+    init() {
+        super([1.0, 2.0])
+    }
+
+    fn own() -> str {
+        return self.pair(9.0) + " " + self.label()
+    }
+}
+
+class Echo : Mapper {
+    override fn wrap<R: Show>(x: R) -> str {
+        return "<{x}>"
+    }
+}
+
+struct Crate<T> {
+    var value: T
+    more: [T] = []
+
+    static fn of(v: T) -> Crate<T> {
+        return Crate(v, [v])
+    }
+
+    fn inside(f: fn(T) -> str) -> str {
+        return f(self.value)
+    }
+}
+
+struct Named<T: Show> {
+    var value: T
+
+    fn text() -> str {
+        return "named {self.value}"
+    }
+
+    mut fn change(v: T) -> str {
+        self.value = v
+        return "now {self.value}"
+    }
+
+    async fn soon() -> str {
+        await Time.wait(0.0)
+        return "soon {self.value}"
+    }
+}
+
+enum Tree<T> {
+    Leaf
+    Node(left: Tree<T>, value: T, right: Tree<T>)
+}
+
+enum Either<A, B> {
+    One(a: A)
+    Both(a: A, b: B)
+}
+
+struct Holder {
+    box: Crate<float>
+    tree: Tree<(float, int)>
+}
+
+fn show_pair<A: Show, B: Show>(a: A, b: B) -> str {
+    return "{a} and {b}"
+}
+
+fn show_all<T: Show>(xs: [T]) -> str {
+    var out: [str] = []
+    for x in xs {
+        out.push(str(x))
+    }
+    return out.join("; ")
+}
+
+fn wrap<T: Show>(x: T) -> str {
+    return show_all([[x], [x, x]]) + " " + show_pair((x, 1.0), {"k": x})
+}
+
+fn make<T>(x: T) -> Crate<T> {
+    return Crate(x, [x])
+}
+
+fn shelf<T: Show>(x: T) -> Shelf<T> {
+    return Shelf([x])
+}
+
+fn tree<T>(x: T) -> Tree<T> {
+    return Tree.Node(Tree.Leaf, x, Tree.Node(Tree.Leaf, x, Tree.Leaf))
+}
+
+fn maybe<T: Show>(x: T?) -> str {
+    return "{x}"
+}
+
+async fn slow<T: Show>(x: T) -> str {
+    await Time.wait(0.0)
+    return "slow {x}"
+}
+
+async fn main() {
+    println(wrap(2.0))
+    println(wrap((1, 2.0)))
+    println(wrap(3), wrap("s"))
+    println(show_all([1.0, 2.5]), show_all([Crate(1.0, [])]), maybe(4.0), maybe<float>(none))
+
+    s = Shelf([1.0, 2.0])
+    lazy = s.lazy()
+    println(s, s.label(), s.describe(), s.pair((7.0, 8)), lazy())
+    println(shelf((1.0, 2)), shelf(shelf(5.0)))
+    p = Pairs(1.0, (2.0, 3))
+    println(p, p.label(), p.describe(), p.pair(4.0))
+    up: Shelf<(float, int)> = Pairs(1.0, 2)
+    println(up, up.pair(6.0), up.describe())
+    f = Floats()
+    st: Store<float> = f
+    println(f, f.own(), st.describe(), st.first())
+    println(await s.later(3.0), await slow([5.0]))
+    m: Mapper = Echo()
+    println(m.each(1.0), m.wrap((2.0, 3)), Echo().each(4))
+
+    var b = make(1.0)
+    c = b
+    b.value = 2.0
+    println(b, c, Crate.of((3.0, 4)), b.inside(fn(x) => "got {x}"))
+    var n = Named(1.0)
+    println(n.text(), n.change(6.0), n.text(), n, await n.soon())
+    println(tree(1.0), tree((1.0, 2)))
+    e: Either<float, (float, str)> = Either.Both(1.0, (2.0, "x"))
+    o: Either<float, int> = Either.One(1.0)
+    println(e, o, [o], {"e": e})
+    println(Holder(Crate(1.0, [2.0]), tree((3.0, 4))))
+}

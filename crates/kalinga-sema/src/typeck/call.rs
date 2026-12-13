@@ -578,7 +578,7 @@ impl Checker<'_> {
     pub(super) fn method_call_to(
         &self,
         cx: &mut Ctx,
-        callee: Callee,
+        mut callee: Callee,
         sig: &Signature,
         generics: Option<MethodGenerics>,
         args: &[Expr],
@@ -593,6 +593,11 @@ impl Checker<'_> {
         let tparams: Vec<String> = g.tparams.iter().map(|t| call_param(t)).collect();
         let bounds: Bounds = g.bounds.iter().map(|(t, b)| (call_param(t), b.clone())).collect();
         let inf = self.infer_call(cx, (&tparams, &bounds), &[], &g.sig, args, expected, pos, name)?;
+        if let Callee::SelfMethod { targs, .. } | Callee::SuperMethod { targs, .. } | Callee::Method { targs, .. } =
+            &mut callee
+        {
+            *targs = inf.targs;
+        }
         let convert = |v: TExpr, to: &Type| {
             if v.ty == *to { v } else { texpr(TExprKind::Convert(Box::new(v)), to.clone(), pos) }
         };

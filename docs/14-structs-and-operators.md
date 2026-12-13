@@ -249,7 +249,8 @@ ball at (5.0, 3.0)
 
 ## Rules at a glance
 
-- Structs cannot extend classes or implement interfaces, and cannot be generic (yet).
+- Structs cannot extend classes or implement interfaces. They can be generic
+  ([13. Generics](13-generics.md)).
 - A struct cannot contain itself directly (put it in an array, or use a class).
 - Fields of struct type inside a **class** need a default value, like other non-optional
   fields.

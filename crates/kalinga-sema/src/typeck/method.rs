@@ -67,7 +67,7 @@ impl Checker<'_> {
                 };
                 let generics = self.m.iface_method_generics(&i, &iargs, name);
                 let dispatch = self.m.declaring_interface(&i, name);
-                let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch };
+                let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch, targs: vec![] };
                 self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
             }
             Type::Param(p) => self.param_method(cx, recv_t, &p, name, args, expected, pos),
@@ -100,7 +100,7 @@ impl Checker<'_> {
                 return unknown(format!("interface `{}` has no method `{}`", i, name), pos, name, methods);
             };
             let generics = self.m.iface_method_generics(&i, &own, name);
-            let callee = Callee::SelfMethod(name.to_string());
+            let callee = Callee::SelfMethod { name: name.to_string(), targs: vec![] };
             return self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name);
         }
         if let Some(st) = cx.strukt.clone() {
@@ -139,7 +139,7 @@ impl Checker<'_> {
             }
         };
         let generics = self.m.method_generics(&class, name);
-        let callee = Callee::SelfMethod(name.to_string());
+        let callee = Callee::SelfMethod { name: name.to_string(), targs: vec![] };
         self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 
@@ -186,7 +186,7 @@ impl Checker<'_> {
             // A default from one of the class's interfaces, called through that interface.
             None if let Some((iface, sig)) = self.m.default_method(c, name) => {
                 let dispatch = self.m.declaring_interface(&iface, name).or(Some(iface));
-                let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch };
+                let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch, targs: vec![] };
                 let sig = subst_sig(&sig, &own);
                 return self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name);
             }
@@ -206,7 +206,7 @@ impl Checker<'_> {
             }
         };
         let dispatch = self.m.has_subclasses(c).then(|| self.m.dispatch_trait(c, name));
-        let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch };
+        let callee = Callee::Method { recv: Box::new(recv_t), name: name.to_string(), dispatch, targs: vec![] };
         self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 
@@ -595,7 +595,7 @@ impl Checker<'_> {
         let generics = self.m.iface_method_generics(&iface, &iargs, name);
         let dispatch = self.m.declaring_interface(&iface, name);
         let recv = texpr(TExprKind::Convert(Box::new(recv_t)), Type::Interface(iface, iargs), pos);
-        let callee = Callee::Method { recv: Box::new(recv), name: name.to_string(), dispatch };
+        let callee = Callee::Method { recv: Box::new(recv), name: name.to_string(), dispatch, targs: vec![] };
         self.method_call_to(cx, callee, &sig, generics, args, expected, pos, name)
     }
 
