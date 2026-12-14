@@ -47,6 +47,7 @@ async function startClient(context) {
     "Kalinga",
     { run: server, debug: server },
     {
+      synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher("**/*.{kl,toml}") },
       documentSelector: [
         { scheme: "file", language: LANG },
         { scheme: "untitled", language: LANG },
@@ -111,9 +112,20 @@ function activeProject() {
   return editor ? targetOf(editor.document).project : undefined;
 }
 
-/** Whether the project is an app (has `src/main.kl`), so `utkal run` and `utkal build` apply. */
+/** Whether the root module defines main, so `utkal run` and `utkal build` apply. */
 function isApp(project) {
-  return fs.existsSync(path.join(project, "src", "main.kl"));
+  const src = path.join(project, "src");
+  try {
+    return fs
+      .readdirSync(src)
+      .some(
+        (file) =>
+          file.endsWith(".kl") &&
+          /^(?:public\s+)?(?:async\s+)?fn\s+main\s*\(/m.test(fs.readFileSync(path.join(src, file), "utf8")),
+      );
+  } catch {
+    return false;
+  }
 }
 
 // Inside a utkal project the commands run the whole project with `utkal` (its packages,
@@ -161,7 +173,7 @@ async function emitCode(web) {
 
 /**
  * What a file builds for, by the compiler's rule: the `target` of the nearest utkal.toml,
- * else a web build when it imports `std/web` (the compiler also follows its imports).
+ * else a web build when it imports `std.web` (the compiler also follows its imports).
  * @returns {{ web: boolean, project?: string, why: string }}
  */
 function targetOf(doc) {
@@ -183,8 +195,8 @@ function targetOf(doc) {
       dir = up;
     }
   }
-  if (/^\s*import\s+"std\/web"/m.test(doc.getText())) return { web: true, why: 'the file imports "std/web"' };
-  return { web: false, why: 'the file does not import "std/web"' };
+  if (/^\s*import\s+std\.web\b/m.test(doc.getText())) return { web: true, why: "the file imports std.web" };
+  return { web: false, why: "the file does not import std.web" };
 }
 
 async function buildWeb() {

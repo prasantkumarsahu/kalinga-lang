@@ -7,25 +7,19 @@
 // `/docs/` link becomes `/kalinga-lang/docs/`.
 //
 // The book is docs/*.md, the changelog is CHANGELOG.md and the live examples are
-// examples/web/*.kl, so the site always says what the repository says. A link to a page
+// examples/web/*/main.kl, so the site always says what the repository says. A link to a page
 // or heading that does not exist stops the build. The examples' pages (`/play/<name>/`)
 // and the page script (site/script) are built by `kalinga build --web` (see .github/workflows/site.yml).
-
-import "std/fs"
-import "highlight.kl"
-import "links.kl"
-import "markdown.kl"
-import "pages.kl"
-import "text.kl"
+import std.fs
 
 SITE: str = "https://kalinga-lang.prasantkumarsahu.com"
 
 /// The chapters in file order, titled by their first line (`# 9. Classes`).
 fn chapters(root: str) -> Result<[Chapter], str> {
     var out: [Chapter] = []
-    for name in Dir.list(join_path(root, "docs"))? {
+    for name in fs.Dir.list(join_path(root, "docs"))? {
         if name.ends_with(".md") && name != "README.md" && is_digit(name[0]) {
-            first = File.read_lines(join_path(root, "docs/" + name))? [0]
+            first = fs.File.read_lines(join_path(root, "docs/" + name))? [0]
             title = if first.starts_with("# ") { first[2..].trim() } else { name }
             out.push(Chapter("docs/" + name, title))
         }
@@ -35,7 +29,7 @@ fn chapters(root: str) -> Result<[Chapter], str> {
 
 /// `version = "..."` from the workspace Cargo.toml: the release the downloads point at.
 fn version(root: str) -> Result<str, str> {
-    for line in File.read_lines(join_path(root, "Cargo.toml"))? {
+    for line in fs.File.read_lines(join_path(root, "Cargo.toml"))? {
         t = line.trim()
         if t.starts_with("version = \"") {
             return Ok(t["version = \"".len()..t.len() - 1])
@@ -46,7 +40,7 @@ fn version(root: str) -> Result<str, str> {
 
 /// The extension's version, from editors/vscode/package.json.
 fn extension_version(root: str) -> Result<str, str> {
-    for line in File.read_lines(join_path(root, "editors/vscode/package.json"))? {
+    for line in fs.File.read_lines(join_path(root, "editors/vscode/package.json"))? {
         t = line.trim()
         if t.starts_with("\"version\": \"") {
             return Ok(t["\"version\": \"".len()..t.len() - 2])
@@ -59,8 +53,8 @@ fn extension_version(root: str) -> Result<str, str> {
 /// under `base`.
 fn write(out: str, base: str, path: str, text: str) -> Result<void, str> {
     full = join_path(out, path)
-    Dir.create(folder(full))?
-    File.write(full, if path.ends_with(".html") { rebase(text, base) } else { text })?
+    fs.Dir.create(folder(full))?
+    fs.File.write(full, if path.ends_with(".html") { rebase(text, base) } else { text })?
     return Ok()
 }
 
@@ -72,7 +66,7 @@ struct Rendered {
 }
 
 fn render(links: Links, root: str, path: str, footer: bool) -> Result<Rendered, str> {
-    var source = File.read(join_path(root, path))?
+    var source = fs.File.read(join_path(root, path))?
     if !footer {
         source = without_footer(source)
     }
@@ -150,9 +144,9 @@ fn main() -> Result<void, str> {
     if base == "" {
         write(out, base, "CNAME", without_scheme(site) + "\n")?
     }
-    Dir.create(join_path(out, "assets"))?
-    for name in Dir.list(join_path(root, "site/assets"))? {
-        File.copy(join_path(root, "site/assets/" + name), join_path(out, "assets/" + name))?
+    fs.Dir.create(join_path(out, "assets"))?
+    for name in fs.Dir.list(join_path(root, "site/assets"))? {
+        fs.File.copy(join_path(root, "site/assets/" + name), join_path(out, "assets/" + name))?
     }
     println("built {len(urls)} pages in {out}")
     return Ok()
@@ -171,7 +165,7 @@ fn sitemap(site: str, urls: [str]) -> str {
 fn sample(root: str) -> Result<str, str> {
     var code: [str] = []
     var inside = false
-    for line in File.read_lines(join_path(root, "docs/README.md"))? {
+    for line in fs.File.read_lines(join_path(root, "docs/README.md"))? {
         if inside {
             if line.starts_with("```") {
                 return Ok(code.join("\n"))
@@ -190,7 +184,7 @@ fn home_page(root: str, v: str) -> Result<str, str> {
         ("Classes you already know", "Classes with <code>init</code>, inheritance with <code>override</code>, interfaces with default methods, generics with bounds, enums with exhaustive <code>match</code>."),
         ("No null, no exceptions", "A missing value is <code>T?</code> and must be checked; failure is <code>Result</code> with <code>?</code>. Integer overflow and bad indexes stop the program with a clear message."),
         ("Native, through Rust", "Programs compile to Rust and then to a fast native executable, with Rust crates and inline Rust when you need them."),
-        ("The web, through JavaScript", "<code>kalinga build --web</code> makes a page; <code>std/web</code> and <code>std/reactive</code> update exactly the parts that change."),
+        ("The web, through JavaScript", "<code>kalinga build --web</code> makes a page; <code>std.web</code> and <code>std.reactive</code> update exactly the parts that change."),
         ("Errors that help", "Every error says what is wrong and how to fix it, with <em>did you mean</em> for misspelt names, and <code>kalinga fix</code> updates code for new versions."),
         ("Tools included", "<code>kalinga fmt</code>, <code>kalinga test</code>, the <code>utkal</code> package manager and a VS Code extension with completion, hover and rename."),
     ]
@@ -244,12 +238,12 @@ fn install_page(v: str, ext: str) -> str {
 fn play_page(root: str) -> Result<str, str> {
     var html: [str] = [
         "<h1>Examples</h1>",
-        "<p>These pages are Kalinga programs built with <code>kalinga build --web</code>: <code>std/web</code> makes the elements and <code>std/reactive</code> keeps them up to date. Try them, then read <a href=\"/docs/29-web/\">the Web chapter</a>.</p>",
+        "<p>These pages are Kalinga programs built with <code>kalinga build --web</code>: <code>std.web</code> makes the elements and <code>std.reactive</code> keeps them up to date. Try them, then read <a href=\"/docs/29-web/\">the Web chapter</a>.</p>",
     ]
-    for name in Dir.list(join_path(root, "examples/web"))? {
-        if name.ends_with(".kl") {
-            stem = name[0..len(name) - 3]
-            source = File.read(join_path(root, "examples/web/" + name))?
+    for stem in fs.Dir.list(join_path(root, "examples/web"))? {
+        name = stem + "/main.kl"
+        if fs.File.exists(join_path(root, "examples/web/" + name)) {
+            source = fs.File.read(join_path(root, "examples/web/" + name))?
             html.push("<section class=\"example\" id=\"" + stem + "\"><h2>" + stem + ".kl</h2><div class=\"pair\">")
             html.push("<figure class=\"code kalinga\"><pre><code>" + highlight(source.replace("\r\n", "\n").trim()) + "</code></pre></figure>")
             html.push("<iframe src=\"/play/" + stem + "/\" title=\"" + stem + " running\" loading=\"lazy\"></iframe>")

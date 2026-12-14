@@ -208,10 +208,18 @@ fn broken_code_never_crashes() {
     let mut crashes = vec![];
     for (n, file) in files.iter().enumerate() {
         let src = std::fs::read_to_string(file).expect("read");
+        // UI fixtures sharing a snapshot group represent independent programs.
+        let isolated = root.join("target/robustness").join(n.to_string());
+        let path = if file.starts_with(root.join("tests/ui")) {
+            std::fs::create_dir_all(&isolated).expect("fixture directory");
+            isolated.join("main.kl")
+        } else {
+            file.clone()
+        };
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (n as u64 + 1));
         for i in 0..per_file {
             let text = mutate(&src, &mut rng);
-            let result = catch_unwind(AssertUnwindSafe(|| exercise(file, &text, &mut rng)));
+            let result = catch_unwind(AssertUnwindSafe(|| exercise(&path, &text, &mut rng)));
             if let Err(e) = result {
                 let message = e
                     .downcast_ref::<String>()

@@ -1,13 +1,13 @@
-import "std/json"
+import std.json
 
 fn show_error(text: str) {
-    match Json.parse(text) {
+    match json.Json.parse(text) {
         Ok(j) => println("parsed", j)
         Err(e) => println(e)
     }
 }
 
-fn kind(j: Json) -> str {
+fn kind(j: json.Json) -> str {
     return match j.value {
         Null => "null"
         Bool(_) => "bool"
@@ -22,7 +22,7 @@ fn kind(j: Json) -> str {
 fn main() {
     // Reading.
     text = " {{\"user\": {{\"name\": \"Asha\", \"age\": 20}},\n \"tags\": [\"a\", \"b\"], \"ok\": true, \"none\": null, \"pi\": 3.25, \"big\": 1e3}} "
-    doc = Json.parse(text).unwrap()
+    doc = json.Json.parse(text).unwrap()
     println(doc)
     println(doc.get("user")?.get("name")?.as_text())
     println(doc.get("user")?.get("age")?.as_int(), doc.get("pi")?.as_float(), doc.get("big")?.as_int())
@@ -33,30 +33,30 @@ fn main() {
 
     // Each kind of value, alone.
     for s in ["null", "true", "false", "0", "-12", "2.0", "-0.5e-2", "\"hi\"", "[]", "{{}}", "[[], {{\"a\": []}}]"] {
-        j = Json.parse(s).unwrap()
+        j = json.Json.parse(s).unwrap()
         println(kind(j), j)
     }
-    println(kind(Json.parse("123456789012345678901234567890").unwrap()))
+    println(kind(json.Json.parse("123456789012345678901234567890").unwrap()))
 
     // Escapes.
-    esc = Json.parse("\"a\\n\\t\\\\\\\"\\/\\u0041\\u00e9\\ud83d\\ude00\\ud800!\"").unwrap()
+    esc = json.Json.parse("\"a\\n\\t\\\\\\\"\\/\\u0041\\u00e9\\ud83d\\ude00\\ud800!\"").unwrap()
     println(esc.as_text())
-    println(Json.from_text("q\" b\\ n\n t\t " + chr(1) + chr(31) + " é"))
-    println(Json.parse(esc.as_str()).unwrap() == esc)
+    println(json.Json.from_text("q\" b\\ n\n t\t " + chr(1) + chr(31) + " é"))
+    println(json.Json.parse(esc.as_str()).unwrap() == esc)
 
     // Building and writing.
-    made = Json.from_object({
-        "name": Json.from_text("Ravi"),
-        "scores": Json.from_list([Json.from_int(1), Json.from_float(2.5), Json.from_float(3.0)]),
-        "empty": Json.from_list([]),
-        "extra": Json.from_object({}),
-        "nothing": Json.null(),
-        "on": Json.from_bool(false),
-        "inf": Json.from_float(Math.INF),
+    made = json.Json.from_object({
+        "name": json.Json.from_text("Ravi"),
+        "scores": json.Json.from_list([json.Json.from_int(1), json.Json.from_float(2.5), json.Json.from_float(3.0)]),
+        "empty": json.Json.from_list([]),
+        "extra": json.Json.from_object({}),
+        "nothing": json.Json.null(),
+        "on": json.Json.from_bool(false),
+        "inf": json.Json.from_float(Math.INF),
     })
     println(made)
     println(made.pretty())
-    println(Json.parse(made.pretty()).unwrap() == Json.parse(made.as_str()).unwrap())
+    println(json.Json.parse(made.pretty()).unwrap() == json.Json.parse(made.as_str()).unwrap())
 
     // What is wrong, and where.
     for s in ["", "[1,", "[1 2]", "[1,]", "{{\"a\" 1}}", "{{a: 1}}", "{{\"a\": 1,}}", "tru", "01", "1.", "1e", "-", "+1", "\"abc", "\"a\nb\"", "\"\\x\"", "\"\\u12g4\"", "[1]\n\n  x", "nullx"] {

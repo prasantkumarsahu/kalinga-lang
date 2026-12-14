@@ -1,26 +1,26 @@
 // ui: web
-import "std/web"
+import std.web
 
 fn main() {
-    app = Document.app()
-    list = app.append(Document.create(Tag.Ul))
+    app = web.Document.app()
+    list = app.append(web.Document.create(web.Tag.Ul))
     list.add_class("items")
     list.set_attr("data-kind", "fruit")
     for name in ["apple", "pear"] {
-        li = list.append(Document.create(Tag.Li))
+        li = list.append(web.Document.create(web.Tag.Li))
         li.set_text(name)
     }
     first = list.children()[0]
     first.toggle_class("done", true)
     first.set_style("color", "red")
     println(app.html())
-    println(len(Document.find_all("ul.items li")), first.has_class("done"), list.attr("data-kind"), list.attr("x"))
+    println(len(web.Document.find_all("ul.items li")), first.has_class("done"), list.attr("data-kind"), list.attr("x"))
 
     // Events: handlers get an `Event`; listeners can be removed.
-    button = app.append(Document.create(Tag.Button))
+    button = app.append(web.Document.create(web.Tag.Button))
     button.set_text("+1")
     var clicks = 0
-    listener = button.on(EventKind.Click, fn(e: Event) {
+    listener = button.on(web.EventKind.Click, fn(e: web.Event) {
         clicks += 1
         if t = e.target() {
             println("{e.kind()} on {t.tag()}: {clicks}")
@@ -32,15 +32,15 @@ fn main() {
     button.click()
 
     // Events reach the elements around the one they happen on, unless stopped.
-    app.on(EventKind.Click, fn(e: Event) { println("app saw a click") })
+    app.on(web.EventKind.Click, fn(e: web.Event) { println("app saw a click") })
     button.click()
-    first.on(EventKind.Click, fn(e: Event) { e.stop() })
+    first.on(web.EventKind.Click, fn(e: web.Event) { e.stop() })
     first.click()
 
-    input = app.append(Document.create(Tag.Input))
-    input.on(EventKind.Input, fn(e: Event) { println("typed {e.value()}") })
+    input = app.append(web.Document.create(web.Tag.Input))
+    input.on(web.EventKind.Input, fn(e: web.Event) { println("typed {e.value()}") })
     input.set_value("hello")
-    input.trigger(EventKind.Input)
+    input.trigger(web.EventKind.Input)
 
     first.remove()
     list.clear()
@@ -48,35 +48,35 @@ fn main() {
         println(ul.html(), len(list.children()), list.find("li") == none)
     }
 
-    Storage.set("name", "Asha")
-    println(Storage.get("name"), Storage.get("missing"))
-    History.push("/items/3")
-    println(Location.path(), Window.width())
-    Document.set_title("Shop")
-    println(Document.title())
+    web.Storage.set("name", "Asha")
+    println(web.Storage.get("name"), web.Storage.get("missing"))
+    web.History.push("/items/3")
+    println(web.Location.path(), web.Window.width())
+    web.Document.set_title("Shop")
+    println(web.Document.title())
 
     // Typed names: tags, input kinds, keys and events of any other kind.
-    box = app.append(Document.input(InputType.Checkbox))
-    println(box.attr("type"), box.tag(), Document.create(Tag.Other("details")).tag(), Document.text("hi").tag())
-    box.on(EventKind.KeyDown, fn(e: Event) {
+    box = app.append(web.Document.input(web.InputType.Checkbox))
+    println(box.attr("type"), box.tag(), web.Document.create(web.Tag.Other("details")).tag(), web.Document.text("hi").tag())
+    box.on(web.EventKind.KeyDown, fn(e: web.Event) {
         match e.key() {
-            Key.Enter => println("enter")
-            Key.Space => println("space")
-            Key.Char(c) => println("char {c}")
-            Key.Other(name) => println("other {name}")
+            web.Key.Enter => println("enter")
+            web.Key.Space => println("space")
+            web.Key.Char(c) => println("char {c}")
+            web.Key.Other(name) => println("other {name}")
             _ => println("named {e.key()}")
         }
     })
     for k in ["Enter", " ", "a", "F5", "ArrowLeft"] {
         press(box.node, k)
     }
-    box.on(EventKind.Other("custom"), fn(e: Event) { println("custom: {e.kind()}") })
-    box.trigger(EventKind.Other("custom"))
-    Timer.after(0.01, fn() { println("timer ran") })
+    box.on(web.EventKind.Other("custom"), fn(e: web.Event) { println("custom: {e.kind()}") })
+    box.trigger(web.EventKind.Other("custom"))
+    web.Timer.after(0.01, fn() { println("timer ran") })
 }
 
 /// Sends a `keydown` of `key` to `n`.
-extern fn press(n: JsNode, key: str) = js {
+extern fn press(n: web.JsNode, key: str) = js {
     const e = new Event("keydown", { bubbles: true });
     e.key = key;
     n.dispatchEvent(e);

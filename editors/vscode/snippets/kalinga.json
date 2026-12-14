@@ -112,7 +112,7 @@
   },
   "import": {
     "prefix": "import",
-    "body": ["import \"${1:file}.kl\""],
+    "body": ["import ${1:package.module}"],
     "description": "Import another file"
   },
   "abstract class": {
@@ -237,33 +237,34 @@
   },
   "import as": {
     "prefix": "importas",
-    "body": ["import \"${1:package}\" as ${2:name}"],
+    "body": ["import ${1:package.module} as ${2:name}"],
     "description": "Import a package under a name: name.Thing"
   },
   "game class": {
     "prefix": "gameclass",
     "body": [
-      "import \"std/game\"",
+      "import std.game",
+      "import std.math2d",
       "",
-      "class ${1:MyGame} : Game {",
-      "\tpos: Vec2 = Vec2(400.0, 300.0)",
+      "class ${1:MyGame} : game.Game {",
+      "\tpos: math2d.Vec2 = math2d.Vec2(400.0, 300.0)",
       "",
-      "\toverride fn update(input: Input, dt: float) {",
+      "\toverride fn update(input: game.Input, dt: float) {",
       "\t\tif input.key_down(\"right\") { self.pos.x += 200.0 * dt }",
       "\t\tif input.key_down(\"left\") { self.pos.x -= 200.0 * dt }",
       "\t}",
       "",
-      "\toverride fn draw(screen: Screen) {",
-      "\t\tscreen.clear(Color.BLACK)",
-      "\t\tscreen.circle(self.pos, 20.0, Color.YELLOW)$0",
+      "\toverride fn draw(screen: game.Screen) {",
+      "\t\tscreen.clear(game.Color.BLACK)",
+      "\t\tscreen.circle(self.pos, 20.0, game.Color.YELLOW)$0",
       "\t}",
       "}",
       "",
       "fn main() {",
-      "\tWindow.run(\"${2:My Game}\", 800, 600, ${1:MyGame}())",
+      "\tgame.Window.run(\"${2:My Game}\", 800, 600, ${1:MyGame}())",
       "}"
     ],
-    "description": "A complete std/game program"
+    "description": "A complete std.game program"
   },
   "test": {
     "prefix": "test",
@@ -273,53 +274,53 @@
   "web app": {
     "prefix": "webapp",
     "body": [
-      "import \"std/reactive\"",
-      "import \"std/web\"",
+      "import std.reactive",
+      "import std.web",
       "",
       "fn main() {",
-      "\tapp = Document.app()",
-      "\t${1:count} = signal(${2:0})",
+      "\tapp = web.Document.app()",
+      "\t${1:count} = reactive.signal(${2:0})",
       "",
-      "\tshown = app.append(Document.create(Tag.P))",
-      "\teffect(fn() {",
+      "\tshown = app.append(web.Document.create(web.Tag.P))",
+      "\treactive.effect(fn() {",
       "\t\tshown.set_text(\"${3:Clicked} {${1:count}.get()}\")",
       "\t})",
       "",
-      "\tbutton = app.append(Document.create(Tag.Button))",
+      "\tbutton = app.append(web.Document.create(web.Tag.Button))",
       "\tbutton.set_text(\"${4:+1}\")",
-      "\tbutton.on(EventKind.Click, fn(e: Event) { ${1:count}.update(fn(n) => n + 1) })$0",
+      "\tbutton.on(web.EventKind.Click, fn(e: web.Event) { ${1:count}.update(fn(n) => n + 1) })$0",
       "}"
     ],
-    "description": "A web page (std/web) whose text follows a signal (std/reactive)"
+    "description": "A web page (std.web) whose text follows a signal (std.reactive)"
   },
   "event listener": {
     "prefix": "on",
     "body": [
-      "${1:el}.on(EventKind.${2|Click,Input,Change,Submit,KeyDown,KeyUp,Focus,Blur,MouseMove|}, fn(e: Event) {",
+      "${1:el}.on(web.EventKind.${2|Click,Input,Change,Submit,KeyDown,KeyUp,Focus,Blur,MouseMove|}, fn(e: web.Event) {",
       "\t$0",
       "})"
     ],
-    "description": "Handle an event of an element (std/web)"
+    "description": "Handle an event of an element (std.web)"
   },
   "element": {
     "prefix": "elem",
-    "body": ["${1:el} = ${2:app}.append(Document.create(Tag.${3|Div,P,Span,Button,Input,H1,Ul,Li,A,Img|}))$0"],
-    "description": "Create an element and add it to another (std/web)"
+    "body": ["${1:el} = ${2:app}.append(web.Document.create(web.Tag.${3|Div,P,Span,Button,Input,H1,Ul,Li,A,Img|}))$0"],
+    "description": "Create an element and add it to another (std.web)"
   },
   "signal": {
     "prefix": "signal",
-    "body": ["${1:name} = signal(${2:0})$0"],
-    "description": "A reactive value (std/reactive)"
+    "body": ["${1:name} = reactive.signal(${2:0})$0"],
+    "description": "A reactive value (std.reactive)"
   },
   "computed": {
     "prefix": "computed",
     "body": ["${1:name} = computed(fn() => ${2:value})$0"],
-    "description": "A value worked out from signals, kept up to date (std/reactive)"
+    "description": "A value worked out from signals, kept up to date (std.reactive)"
   },
   "effect": {
     "prefix": "effect",
-    "body": ["effect(fn() {", "\t$0", "})"],
-    "description": "Code that runs again whenever the signals it reads change (std/reactive)"
+    "body": ["reactive.effect(fn() {", "\t$0", "})"],
+    "description": "Code that runs again whenever the signals it reads change (std.reactive)"
   },
   "extern js": {
     "prefix": "externjs",

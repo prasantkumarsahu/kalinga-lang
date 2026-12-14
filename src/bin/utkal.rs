@@ -19,12 +19,12 @@ usage:
   utkal add <crate> --rust <version> [--features a,b]
                                     add a Rust crate from crates.io
   utkal remove <name>               remove a package or Rust crate
-  utkal build                       compile src/main.kl to target/<name> (a web app:
+  utkal build                       compile the root module to target/<name> (a web app:
                                     to dist/, with index.html, app.js and the styles)
   utkal run [args...]               build and run (a web app runs with Node.js)
   utkal serve [--port <n>]          build a web app, serve it at http://localhost:8080 and
                                     build again (reloading the page) on every change
-  utkal check                       report errors (src/main.kl or src/lib.kl)
+  utkal check                       check every module in src/
   utkal fix                         update src/ and tests/ for this Kalinga version
   utkal fmt [--check]               lay out src/ and tests/ in the standard style
   utkal test                        run the `test fn`s in src/ and tests/, and every other
@@ -120,14 +120,14 @@ fn new(args: &[&str]) -> CliResult<i32> {
     } else if lib {
         write(
             src.join("lib.kl"),
-            "// The public part of this package: other projects use it with\n// `import \"NAME\"` once they `utkal add` it.\n\nfn greet(who: str) -> str {\n    return \"Hello, {who}!\"\n}\n"
-                .replace("NAME", &pkg)
+            "// The public part of this package: other projects use it with\n// `import NAME` once they `utkal add` it.\n\npublic fn greet(who: str) -> str {\n    return \"Hello, {who}!\"\n}\n"
+                .replace("NAME", &project::unit_name(&pkg))
                 .as_str(),
         )?;
         std::fs::create_dir_all(dir.join("tests")).map_err(|e| e.to_string())?;
         write(
             dir.join("tests").join("greet.kl"),
-            "// `utkal test` runs every `test fn`.\nimport \"../src/lib.kl\"\n\ntest fn greets_by_name() {\n    assert_eq(greet(\"utkal\"), \"Hello, utkal!\")\n}\n",
+            "// `utkal test` runs every `test fn`.\nimport NAME\n\ntest fn greets_by_name() {\n    assert_eq(NAME.greet(\"utkal\"), \"Hello, utkal!\")\n}\n".replace("NAME",&project::unit_name(&pkg)).as_str(),
         )?;
     } else {
         write(src.join("main.kl"), "fn main() {\n    println(\"Hello from Kalinga!\")\n}\n")?;
@@ -148,25 +148,25 @@ fn new(args: &[&str]) -> CliResult<i32> {
 
 /// `src/main.kl` of `utkal new --web`.
 const WEB_MAIN: &str = r#"// `utkal serve` builds this page and opens it at http://localhost:8080; it builds again
-// on every change. `std/web` makes the elements; `std/reactive` keeps them up to date.
-import "std/reactive"
-import "std/web"
+// on every change. `std.web` makes the elements; `std.reactive` keeps them up to date.
+import std.reactive
+import std.web
 
 fn main() {
-    app = Document.app()
-    count = signal(0)
+    app = web.Document.app()
+    count = reactive.signal(0)
 
-    title = app.append(Document.create(Tag.H1))
+    title = app.append(web.Document.create(web.Tag.H1))
     title.set_text("Hello from Kalinga!")
 
-    shown = app.append(Document.create(Tag.P))
-    effect(fn() {
+    shown = app.append(web.Document.create(web.Tag.P))
+    reactive.effect(fn() {
         shown.set_text("Clicked {count.get()} times")
     })
 
-    button = app.append(Document.create(Tag.Button))
+    button = app.append(web.Document.create(web.Tag.Button))
     button.set_text("Click me")
-    button.on(EventKind.Click, fn(e: Event) { count.update(fn(n) => n + 1) })
+    button.on(web.EventKind.Click, fn(e: web.Event) { count.update(fn(n) => n + 1) })
 }
 "#;
 
@@ -305,18 +305,19 @@ fn set_entry(text: &str, section: &str, name: &str, line: Option<&str>) -> Strin
     out
 }
 
-/// Fetches packages and finds `src/main.kl`.
+/// File names do not determine module membership. Prefer the conventional
+/// main.kl for diagnostics, otherwise load the first source in the root.
 fn main_file(dir: &Path) -> CliResult<PathBuf> {
     project::resolve(dir, Mode::Fetch)?;
-    let main = dir.join("src").join("main.kl");
-    if !main.is_file() {
-        return Err(format!(
-            "{} not found (a library has only src/lib.kl: use `utkal check` or `utkal test`)",
-            main.display()
-        )
-        .into());
+    let src = dir.join("src");
+    let mut paths = std::fs::read_dir(&src)?.map(|e| e.map(|x| x.path())).collect::<std::io::Result<Vec<_>>>()?;
+    paths.retain(|p| p.is_file() && p.extension().is_some_and(|e| e == "kl"));
+    paths.sort();
+    let main = src.join("main.kl");
+    if main.is_file() {
+        return Ok(main);
     }
-    Ok(main)
+    paths.into_iter().next().ok_or_else(|| "no source files in src/".into())
 }
 
 /// Whether the project is a web app (`target = "web"`).
@@ -369,6 +370,7 @@ fn serve(args: &[&str]) -> CliResult<i32> {
 fn fix() -> CliResult<i32> {
     let dir = project_dir()?;
     let from = driver::fix::project_version(&dir);
+    let mut unresolved = false;
     for folder in ["src", "tests"] {
         if dir.join(folder).is_dir() {
             let report = driver::fix::fix_path(&dir.join(folder), from)?;
@@ -376,9 +378,13 @@ fn fix() -> CliResult<i32> {
                 println!("fixed {} place(s) in {}", n, file.display());
             }
             for e in &report.skipped {
-                eprintln!("skipped a file that is not valid Kalinga:\n{}", e);
+                unresolved = true;
+                eprintln!("manual review required:\n{}", e);
             }
         }
+    }
+    if unresolved {
+        return Ok(1);
     }
     let path = dir.join(MANIFEST);
     let old = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {}", path.display(), e))?;
@@ -423,18 +429,15 @@ fn check() -> CliResult<i32> {
     let dir = project_dir()?;
     project::resolve(&dir, Mode::Fetch)?;
     let backend = if is_web(&dir)? { driver::Backend::Web } else { driver::Backend::Native };
-    let mut checked = 0;
-    for file in ["main.kl", "lib.kl"] {
-        let path = dir.join("src").join(file);
-        if path.is_file() {
-            let source =
-                std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {}", path.display(), e))?;
+    let mut checked = std::collections::HashSet::new();
+    for path in driver::kl_files(&dir.join("src"))? {
+        if checked.insert(path.parent().map(Path::to_path_buf)) {
+            let source = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
             driver::check_for(&path.display().to_string(), &source, backend)?;
-            checked += 1;
         }
     }
-    if checked == 0 {
-        return Err("no src/main.kl or src/lib.kl to check".into());
+    if checked.is_empty() {
+        return Err("no .kl files in src/".into());
     }
     println!("no errors");
     Ok(0)

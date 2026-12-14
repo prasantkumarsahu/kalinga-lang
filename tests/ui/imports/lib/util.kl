@@ -1,4 +1,3 @@
-import "geo.kl"
 
 fn twice(n: int) -> int {
     return n * 2

@@ -212,7 +212,7 @@ fn diagnostics_cover_every_class_rule_and_body() {
 fn errors_in_imported_files_show_on_the_import_line() {
     let dir = temp_dir("nav-import");
     std::fs::write(dir.join("lib.kl"), "fn helper() -> int {\n    return \"no\"\n}\n").expect("write");
-    let (mut world, uri) = open(&dir, "import \"lib.kl\"\n\nfn main() {\n    println(helper())\n}\n");
+    let (mut world, uri) = open(&dir, "// sibling declarations\n\nfn main() {\n    println(helper())\n}\n");
     let d = world.diagnostics(&uri);
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].range.start.line, 0);
@@ -230,4 +230,40 @@ fn format_document() {
     let edits = kalinga_lsp::formatting::format(&mut world, params).expect("edits");
     assert_eq!(edits.len(), 1);
     assert_eq!(edits[0].new_text, "fn main() {\n    println(1 + 2)\n}\n");
+}
+
+#[test]
+fn unsaved_module_definition_and_reverse_references() {
+    let project = temp_dir("nav-modules");
+    let src = project.join("src");
+    std::fs::create_dir_all(src.join("users")).unwrap();
+    std::fs::write(project.join("utkal.toml"), "[package]\nname = \"shop\"\n").unwrap();
+    let (mut world, main) = open(&src, "import shop.users\nfn main() { println(users.answer()) }\n");
+    let sub = Url::from_file_path(src.join("users/service.kl")).unwrap();
+    world.open(sub.clone(), "public fn answer() -> int { return 42 }\n".into());
+    assert!(world.diagnostics(&main).is_empty(), "{:?}", world.diagnostics(&main));
+    let def = kalinga_lsp::navigation::definition(
+        &mut world,
+        GotoDefinitionParams {
+            text_document_position_params: at(&main, Position::new(1, 27)),
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        },
+    );
+    let Some(GotoDefinitionResponse::Scalar(loc)) = def else { panic!("{def:?}") };
+    assert_eq!(loc.uri, sub);
+    let refs = kalinga_lsp::navigation::references(
+        &mut world,
+        ReferenceParams {
+            text_document_position: at(&sub, Position::new(0, 11)),
+            context: ReferenceContext { include_declaration: false },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        },
+    )
+    .unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0].uri, main);
+    world.close(&sub);
+    assert!(!world.diagnostics(&main).is_empty());
 }

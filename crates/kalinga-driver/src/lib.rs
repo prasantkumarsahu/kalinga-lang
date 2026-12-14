@@ -9,7 +9,7 @@ pub mod fmt;
 mod stdlib;
 pub mod web;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -28,15 +28,50 @@ struct Packages {
     /// Package name → folder.
     dirs: BTreeMap<String, PathBuf>,
     rust_deps: Vec<CrateDep>,
-    in_project: bool,
+    entry: String,
+    /// Direct dependencies of each package. A transitive dependency is not implicitly imported.
+    allowed: BTreeMap<String, HashSet<String>>,
+    root: String,
 }
 
 /// Finds the `utkal.toml` above `file` and the packages it uses, from the lock file and
 /// the local cache (never the network: `utkal build` downloads).
 fn packages_for(file: &str) -> Result<Packages> {
-    let Some(project) = kalinga_project::find_project(Path::new(file)) else { return Ok(Packages::default()) };
-    let r = kalinga_project::resolve(&project, kalinga_project::Mode::Offline)?;
-    Ok(Packages { dirs: r.packages, rust_deps: r.rust_deps, in_project: true })
+    use kalinga_project::{ProjectError, unit_name};
+    let path = Path::new(file);
+    let folder = canonical(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")));
+    let mut packages = Packages::default();
+    let (name, src) = if let Some(project) = kalinga_project::find_project(path) {
+        let r = kalinga_project::resolve(&project, kalinga_project::Mode::Offline)?;
+        packages.rust_deps = r.rust_deps;
+        for (name, dir) in r.packages {
+            let key = unit_name(&name);
+            if key == "std" || packages.dirs.insert(key.clone(), dir.join("src")).is_some() {
+                return Err(ProjectError::Manifest(format!("reserved or ambiguous package name `{key}`")).into());
+            }
+        }
+        (unit_name(&kalinga_project::read_manifest(&project)?.name), project.join("src"))
+    } else {
+        (unit_name(folder.file_name().and_then(|n| n.to_str()).unwrap_or("app")), folder.clone())
+    };
+    if name == "std" || packages.dirs.insert(name.clone(), src.clone()).is_some() {
+        return Err(ProjectError::Manifest(format!("reserved or ambiguous package name `{name}`")).into());
+    }
+    packages.root = name.clone();
+    for (pkg, folder) in &packages.dirs {
+        if let Some(dir) = folder.parent()
+            && dir.join("utkal.toml").is_file()
+        {
+            let manifest = kalinga_project::read_manifest(dir)?;
+            packages.allowed.insert(pkg.clone(), manifest.deps.into_iter().map(|d| unit_name(&d.name)).collect());
+        }
+    }
+    packages.entry = if let Ok(sub) = folder.strip_prefix(&src) {
+        sub.iter().fold(name, |prefix, part| format!("{prefix}.{}", part.to_string_lossy()))
+    } else {
+        format!("@tests.{}", folder.display())
+    };
+    Ok(packages)
 }
 
 /// A failure while loading: errors in the program (shown with their source lines) or
@@ -87,16 +122,16 @@ struct Loader<'a> {
     program: Program,
     /// Canonical paths of files already queued.
     seen: HashSet<PathBuf>,
-    /// Canonical path → unit, for files imported more than once.
-    file_units: HashMap<PathBuf, String>,
-    /// Files still to read: (path, display name, text, unit).
-    queue: Vec<(PathBuf, String, String, String)>,
-    /// Some file imports `std/web`.
+    /// Directed edges for cycle detection.
+    edges: BTreeMap<String, Vec<String>>,
+    /// File IDs in module traversal order. File zero always identifies the editor buffer.
+    queue: VecDeque<u32>,
+    /// Some file imports `std.web`.
     uses_web: bool,
 }
 
 /// Parses `root` and, transitively, every file it imports, into one program.
-/// Each file is loaded once, so import cycles are harmless.
+/// Each directory is loaded once. Cyclic imports report the chain.
 fn load(root_name: &str, root_source: &str, backend: Option<Backend>) -> Result<(Program, SourceMap)> {
     let no_open_files = HashMap::new();
     let mut l = Loader::new(root_name, root_source, &no_open_files)?;
@@ -125,7 +160,7 @@ pub struct Analysis {
     /// Every problem found, in all files.
     pub diagnostics: Vec<Diagnostic>,
     /// The build the file was checked for: its project's `target`, else a web build when
-    /// it imports `std/web`; `None` allows both.
+    /// it imports `std.web`; `None` allows both.
     pub backend: Option<Backend>,
 }
 
@@ -158,7 +193,7 @@ pub fn analyze(file: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         }
     };
     let mut loaded = l.load_all();
-    // Outside a project, a program that imports `std/web` is checked as a web build.
+    // Outside a project, a program that imports `std.web` is checked as a web build.
     let mut backend = backend;
     if backend.is_none()
         && l.uses_web
@@ -208,50 +243,61 @@ pub fn analyze(file: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
 impl<'a> Loader<'a> {
     fn new(root_name: &str, root_source: &str, open: &'a HashMap<PathBuf, String>) -> Result<Self> {
         let root_path = PathBuf::from(root_name);
-        Ok(Loader {
+        let pkgs = packages_for(root_name)?;
+        let entry = pkgs.entry.clone();
+        let mut loader = Loader {
             backend: None,
-            pkgs: packages_for(root_name)?,
+            pkgs,
             map: SourceMap::default(),
             paths: vec![],
             open,
             units: namespaces::Units::default(),
             program: Program::default(),
-            seen: HashSet::from([canonical(&root_path)]),
-            file_units: HashMap::new(),
-            queue: vec![(root_path, root_name.to_string(), root_source.to_string(), String::new())],
+            seen: HashSet::new(),
+            edges: BTreeMap::new(),
+            queue: VecDeque::new(),
             uses_web: false,
-        })
+        };
+        loader.register(canonical(&root_path), root_name.to_string(), root_source.to_string(), &entry);
+        Ok(loader)
     }
 
     fn load_all(&mut self) -> std::result::Result<(), Failure> {
         for c in &self.pkgs.rust_deps {
             kalinga_project::merge_crate(&mut self.program.crates, c).map_err(DriverError::from)?;
         }
-        while !self.queue.is_empty() {
-            let (path, name, source, unit) = self.queue.remove(0);
-            self.load_file(&path, name, source, unit)?;
+        let first = canonical(Path::new(&self.map.files[0].0));
+        if (first.is_file() || self.open.contains_key(&first))
+            && let Some(dir) = first.parent()
+        {
+            self.enqueue(module_files(dir, self.open)?, &self.pkgs.entry.clone())?;
+        }
+        self.queue
+            .make_contiguous()
+            .sort_by_key(|id| Path::new(&self.map.files[*id as usize].0).file_name().map(|s| s.to_owned()));
+        while let Some(id) = self.queue.pop_front() {
+            let path = PathBuf::from(&self.map.files[id as usize].0);
+            self.load_file(&path, id, self.units.file_unit[id as usize].clone())?;
         }
         self.map.display = namespaces::apply(&mut self.program, &self.units)?;
         Ok(())
     }
 
-    fn load_file(
-        &mut self,
-        path: &Path,
-        name: String,
-        source: String,
-        unit: String,
-    ) -> std::result::Result<(), Failure> {
-        let id = self.map.files.len() as u32;
+    fn register(&mut self, key: PathBuf, name: String, source: String, unit: &str) {
+        self.queue.push_back(self.map.files.len() as u32);
         self.map.files.push((name, source));
-        self.paths.push(std::fs::canonicalize(path).ok());
-        self.units.file_unit.push(unit.clone());
+        self.seen.insert(key.clone());
+        self.paths.push(Some(key));
+        self.units.file_unit.push(unit.to_owned());
         self.units.file_aliases.push(Default::default());
+    }
+
+    fn load_file(&mut self, path: &Path, id: u32, unit: String) -> std::result::Result<(), Failure> {
         let tokens = lexer::lex(&self.map.files[id as usize].1, id)?;
         let mut parsed = parser::parse(tokens)?;
         // A standard module for both targets: in a native build, its `js { }` functions are
         // the ones of the same names in its Rust file.
-        if self.backend == Some(Backend::Native) && unit.starts_with("std_") && !parsed.rust_files.is_empty() {
+        if self.backend == Some(Backend::Native) && unit.starts_with("std.") && !parsed.rust_files.is_empty() {
             for x in &mut parsed.extern_fns {
                 x.js = None;
             }
@@ -272,7 +318,11 @@ impl<'a> Loader<'a> {
                 .map_err(|e| Diagnostic::error(e.to_string(), dep.pos))?;
         }
         for import in &parsed.imports {
-            self.add_import(&dir, id, &unit, import)?;
+            self.add_import(id, &unit, import)?;
+        }
+        self.units.exports.entry(unit.clone()).or_default().extend(parsed.exports);
+        if id != 0 && unit != self.pkgs.entry {
+            parsed.functions.retain(|f| f.name != "main");
         }
         let p = &mut self.program;
         p.extern_types.extend(parsed.extern_types);
@@ -292,7 +342,7 @@ impl<'a> Loader<'a> {
     /// build (the standard library's own glue excepted), JavaScript in a native one.
     fn target_errors(&self, parsed: &Program, unit: &str) -> Vec<Diagnostic> {
         let mut out = vec![];
-        let std = unit.starts_with("std_");
+        let std = unit.starts_with("std.");
         match self.backend {
             Some(Backend::Web) if !std => {
                 for (_, pos) in &parsed.rust_files {
@@ -353,73 +403,87 @@ impl<'a> Loader<'a> {
         Ok(())
     }
 
-    /// Where an import points and which unit (namespace) the target belongs to.
-    fn import_target(
-        &mut self,
-        dir: &Path,
-        unit: &str,
-        import: &Import,
-    ) -> std::result::Result<(PathBuf, String), Failure> {
-        let fail = |m: String| Failure::from(Diagnostic::error(m, import.pos));
-        if let Some(module) = import.path.strip_prefix("std/") {
-            let module = module.strip_suffix(".kl").unwrap_or(module);
-            if module == "game" {
-                self.program.main_thread = true;
+    fn enqueue(&mut self, files: Vec<PathBuf>, unit: &str) -> Result<()> {
+        for path in files {
+            let key = canonical(&path);
+            if !self.seen.contains(&key) {
+                let text = match self.open.get(&key) {
+                    Some(text) => text.clone(),
+                    None => std::fs::read_to_string(&path).map_err(DriverError::io("read", &path))?,
+                };
+                let cwd = std::env::current_dir().unwrap_or_default();
+                let shown = path.strip_prefix(cwd).unwrap_or(&path).display().to_string();
+                self.register(key, shown, text, unit);
             }
-            if module == "web" {
-                self.uses_web = true;
-            }
-            if !stdlib::has(module) {
-                return Err(fail(format!("there is no standard module `std/{}`", module)));
-            }
-            if self.backend == Some(Backend::Web) && matches!(module, "fs" | "game") {
-                return Err(fail(format!("`std/{}` is not available in a web build", module)));
-            }
-            if self.backend == Some(Backend::Native) && module == "web" {
-                return Err(fail(
-                    "`std/web` needs a web build, and this project builds a native program: set `target = \"web\"` in [package] of utkal.toml".to_string(),
-                ));
-            }
-            return Ok((stdlib::dir()?.join(format!("{}.kl", module)), format!("std_{}", module)));
         }
-        if import.path.ends_with(".kl") {
-            return Ok((dir.join(&import.path), unit.to_string()));
-        }
-        let (pkg, rest) = import.path.split_once('/').unwrap_or((&import.path, "lib"));
-        match self.pkgs.dirs.get(pkg) {
-            Some(pdir) => Ok((pdir.join("src").join(format!("{}.kl", rest)), kalinga_project::unit_name(pkg))),
-            None if self.pkgs.in_project => Err(fail(format!(
-                "unknown package `{}`: add it to utkal.toml (`utkal add {} --git <url>` or `--path <folder>`); files are imported with a `.kl` ending",
-                pkg, pkg
-            ))),
-            None => Err(fail(format!(
-                "unknown package `{}`: packages need a utkal.toml project (`utkal new`); files are imported with a `.kl` ending",
-                pkg
-            ))),
-        }
+        Ok(())
     }
 
-    fn add_import(&mut self, dir: &Path, id: u32, unit: &str, import: &Import) -> std::result::Result<(), Failure> {
+    fn add_import(&mut self, id: u32, unit: &str, import: &Import) -> std::result::Result<(), Failure> {
         let fail = |m: String| Failure::from(Diagnostic::error(m, import.pos));
-        let (target, target_unit) = self.import_target(dir, unit, import)?;
-        let Ok(canonical) = std::fs::canonicalize(&target) else {
-            return Err(fail(format!("cannot find `{}` (looked for {})", import.path, target.display())));
-        };
-        let target_unit = self.file_units.get(&canonical).cloned().unwrap_or(target_unit);
-        if let Some(alias) = &import.alias {
-            self.units.file_aliases[id as usize].insert(alias.clone(), target_unit.clone());
-        } else if target_unit != unit {
-            self.units.imports.entry(unit.to_string()).or_default().insert(target_unit.clone());
+        let target = import.segments.join(".");
+        let alias = import.alias.as_deref().unwrap_or_default();
+        if self.units.file_aliases[id as usize].insert(alias.to_owned(), target.clone()).is_some() {
+            return Err(fail(format!("duplicate module alias `{alias}`; choose another name with `as`")));
         }
-        if self.seen.insert(canonical.clone()) {
-            let text = match self.open.get(&canonical) {
-                Some(text) => text.clone(),
-                None => std::fs::read_to_string(&canonical)
-                    .map_err(|err| fail(format!("cannot read `{}`: {}", import.path, err)))?,
+        let mut chain = vec![unit.to_owned()];
+        if reaches(&self.edges, &target, unit, &mut chain, &mut HashSet::new()) {
+            return Err(fail(format!("circular module dependency: {}", chain.join(" → "))));
+        }
+        self.edges.entry(unit.to_string()).or_default().push(target.clone());
+        let files = if let Some(module) = target.strip_prefix("std.") {
+            self.program.main_thread |= module == "game";
+            self.uses_web |= module == "web";
+            if !stdlib::has(module) {
+                return Err(fail(format!("there is no standard module `{target}`")));
+            }
+            if self.backend == Some(Backend::Web) && matches!(module, "fs" | "game") {
+                return Err(fail(format!("`{target}` is not available in a web build")));
+            }
+            if self.backend == Some(Backend::Native) && module == "web" {
+                return Err(fail("`std.web` needs a web build, and this project builds a native program: set `target = \"web\"` in [package] of utkal.toml".into()));
+            }
+            stdlib::files(module)?
+        } else {
+            let pkg = &import.segments[0];
+            let Some(base) = self.pkgs.dirs.get(pkg) else {
+                return Err(fail(format!(
+                    "unknown package `{pkg}`: use the project name or add a dependency to utkal.toml"
+                )));
             };
-            self.file_units.insert(canonical, target_unit.clone());
-            self.queue.push((target.clone(), target.display().to_string(), text, target_unit));
-        }
+            let owner =
+                if unit.starts_with("@tests.") { &self.pkgs.root } else { unit.split('.').next().unwrap_or_default() };
+            if owner != pkg && !self.pkgs.allowed.get(owner).is_some_and(|deps| deps.contains(pkg)) {
+                return Err(fail(format!(
+                    "package `{pkg}` is not a direct dependency of `{owner}`; add it to utkal.toml"
+                )));
+            }
+            let dir = import.segments[1..].iter().fold(base.clone(), |p, n| p.join(n));
+            if dir.is_dir() && !canonical(&dir).starts_with(canonical(base)) {
+                return Err(fail(format!("module `{target}` resolves outside its package")));
+            }
+            let files = module_files(&dir, self.open)?;
+            if files.is_empty() {
+                let mut choices: Vec<_> = dir
+                    .parent()
+                    .and_then(|p| p.read_dir().ok())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|d| d.path().is_dir())
+                    .map(|d| d.file_name().to_string_lossy().into_owned())
+                    .collect();
+                choices.sort();
+                let hint = if choices.is_empty() {
+                    String::new()
+                } else {
+                    format!("; available directories: {}", choices.join(", "))
+                };
+                return Err(fail(format!("module `{target}` does not exist or has no .kl files{hint}")));
+            }
+            files
+        };
+        self.enqueue(files, &target)?;
         Ok(())
     }
 }
@@ -430,6 +494,41 @@ pub fn std_modules() -> Vec<&'static str> {
 }
 
 /// `path` made absolute and canonical when it exists, as is otherwise.
+fn module_files(dir: &Path, open: &HashMap<PathBuf, String>) -> Result<Vec<PathBuf>> {
+    let mut paths = vec![];
+    if dir.is_dir() {
+        for entry in dir.read_dir().map_err(DriverError::io("read", dir))? {
+            let p = entry.map_err(DriverError::io("read", dir))?.path();
+            if p.is_file() {
+                paths.push(p);
+            }
+        }
+    }
+    paths.extend(open.keys().filter(|p| p.parent() == Some(dir)).cloned());
+    paths.retain(|p| p.extension().is_some_and(|e| e == "kl"));
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+fn reaches(
+    edges: &BTreeMap<String, Vec<String>>,
+    from: &str,
+    to: &str,
+    path: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+) -> bool {
+    if !seen.insert(from.to_string()) {
+        return false;
+    }
+    path.push(from.to_string());
+    if from == to || edges.get(from).into_iter().flatten().any(|n| reaches(edges, n, to, path, seen)) {
+        return true;
+    }
+    path.pop();
+    false
+}
+
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -468,7 +567,7 @@ pub fn check(file: &str, source: &str) -> Result<()> {
 }
 
 /// Like [`check`], with the errors of a build for `backend` too (a web build cannot use
-/// threads or `std/fs`, a native one cannot use `std/web`).
+/// threads or `std.fs`, a native one cannot use `std.web`).
 pub fn check_for(file: &str, source: &str, backend: Backend) -> Result<()> {
     check_program(file, source, Purpose::Check, Some(backend)).map(|_| ())
 }
@@ -559,7 +658,7 @@ pub fn build_web(input: &Path, dir: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// What `file` builds for when no `--web` is given: its project's `target`, else a web
-/// build when it imports `std/web` (directly or through its imports), else `None`.
+/// build when it imports `std.web` (directly or through its imports), else `None`.
 pub fn detect_backend(file: &Path) -> Option<Backend> {
     let source = std::fs::read_to_string(file).ok()?;
     backend_of(&file.display().to_string(), &source)

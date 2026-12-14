@@ -90,21 +90,9 @@ impl Snapshot {
         snap
     }
 
-    /// The units whose declarations the analysed file sees without a package prefix: its
-    /// own and those it imports without `as`, with what they import.
+    /// Only sibling declarations are available without qualification.
     pub fn visible_units(&self) -> HashSet<String> {
-        let units = &self.analysis.units;
-        let mut out: Vec<String> = units.file_unit.first().cloned().into_iter().collect();
-        let mut i = 0;
-        while i < out.len() {
-            for u in units.imports.get(&out[i]).into_iter().flatten() {
-                if !out.contains(u) {
-                    out.push(u.clone());
-                }
-            }
-            i += 1;
-        }
-        out.into_iter().collect()
+        self.analysis.units.file_unit.first().cloned().into_iter().collect()
     }
 
     /// The unit of the file a declaration is in.
@@ -137,7 +125,7 @@ impl Snapshot {
     /// The path of `import "path" as alias` in the analysed file.
     pub fn import_of_alias(&self, alias: &str) -> Option<String> {
         let prog = self.analysis.program.as_ref()?;
-        prog.imports.iter().find(|i| i.pos.file == 0 && i.alias.as_deref() == Some(alias)).map(|i| i.path.clone())
+        prog.imports.iter().find(|i| i.pos.file == 0 && i.alias.as_deref() == Some(alias)).map(|i| i.segments.join("."))
     }
 
     pub fn model(&self) -> Option<&Model> {

@@ -33,8 +33,57 @@ pub fn references(world: &mut World, p: ReferenceParams) -> Option<Vec<Location>
     let uri = p.text_document_position.text_document.uri.clone();
     let (snap, name) = name_at(world, &p.text_document_position)?;
     let with_decl = p.context.include_declaration;
-    let spans = related(&snap, &name.symbol).into_iter().filter(|n| with_decl || !n.is_decl).map(|n| n.span);
-    Some(spans.filter_map(|s| location(&snap, &uri, s)).collect())
+    let mut locations: Vec<_> = related(&snap, &name.symbol)
+        .into_iter()
+        .filter(|n| with_decl || !n.is_decl)
+        .filter_map(|n| location(&snap, &uri, n.span))
+        .collect();
+    // A declaration's own graph does not contain its callers. Match declarations
+    // by source location, since a collision can change the internal symbol.
+    if let Some(decl) = snap.decl(&name.symbol)
+        && let Some(target) = location(&snap, &uri, decl.span)
+        && let Ok(file) = uri.to_file_path()
+        && let Some(project) = kalinga_project::find_project(&file)
+    {
+        let mut roots = std::collections::BTreeMap::new();
+        for dir in ["src", "tests"] {
+            for path in kalinga_driver::kl_files(&project.join(dir)).unwrap_or_default() {
+                if let Some(parent) = path.parent() {
+                    roots.entry(parent.to_path_buf()).or_insert(path);
+                }
+            }
+        }
+        for doc in world.uris() {
+            if let Ok(path) = doc.to_file_path()
+                && path.starts_with(&project)
+                && let Some(parent) = path.parent()
+            {
+                roots.insert(parent.to_path_buf(), path);
+            }
+        }
+        for path in roots.into_values() {
+            if path.parent() == file.parent() {
+                continue;
+            }
+            let Ok(root) = Url::from_file_path(&path) else { continue };
+            let Some(source) = world.text(&root).map(str::to_owned).or_else(|| std::fs::read_to_string(&path).ok())
+            else {
+                continue;
+            };
+            let other = world.analyze(&root, &source);
+            if let Some(d) = other.decls.iter().find(|d| location(&other, &root, d.span).as_ref() == Some(&target)) {
+                for n in related(&other, &d.symbol) {
+                    if (with_decl || !n.is_decl)
+                        && let Some(loc) = location(&other, &root, n.span)
+                        && !locations.contains(&loc)
+                    {
+                        locations.push(loc);
+                    }
+                }
+            }
+        }
+    }
+    Some(locations)
 }
 
 pub fn prepare_rename(world: &mut World, p: TextDocumentPositionParams) -> Option<PrepareRenameResponse> {
@@ -75,7 +124,7 @@ fn renamable(snap: &Snapshot, symbol: &Symbol) -> bool {
             None => return false,
         },
     };
-    !snap.analysis.units.file_unit.get(file as usize).is_some_and(|u| u.starts_with("std_"))
+    !snap.analysis.units.file_unit.get(file as usize).is_some_and(|u| u.starts_with("std."))
 }
 
 fn is_identifier(s: &str) -> bool {

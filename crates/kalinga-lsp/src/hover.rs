@@ -15,6 +15,12 @@ pub fn hover(world: &mut World, params: HoverParams) -> Option<Hover> {
     if let Some(name) = snap.name_at(0, line, col) {
         let d = describe(&snap, &name.symbol, name.ty.as_ref())?;
         let mut md = format!("```kalinga\n{}\n```", d.code);
+        if let Some(decl) = snap.decl(&name.symbol)
+            && let Some(unit) = snap.unit_of(decl)
+            && decl.span.file != 0
+        {
+            md.push_str(&format!("\n\nModule `{unit}`"));
+        }
         if let Some(owner) = &d.owner {
             md.push_str(&format!("\n\nin `{}`", owner));
         }
@@ -34,7 +40,7 @@ pub fn hover(world: &mut World, params: HoverParams) -> Option<Hover> {
         return Some(markdown(format!("```kalinga\n{}\n```\n\nBuilt-in library.", word), text::range(source, span)));
     }
     let import = snap.import_of_alias(&word)?;
-    Some(markdown(format!("```kalinga\nimport \"{}\" as {}\n```", import, word), text::range(source, span)))
+    Some(markdown(format!("```kalinga\nimport {} as {}\n```", import, word), text::range(source, span)))
 }
 
 fn markdown(value: String, range: lsp_types::Range) -> Hover {

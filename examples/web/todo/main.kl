@@ -1,9 +1,8 @@
-// A to-do list page: `kalinga build --web examples/web/todo.kl`, then open
-// examples/web/dist/index.html. The list is one signal of values; the effect that reads it
+// A to-do list page: `kalinga build --web examples/web/todo/main.kl`, then open
+// examples/web/todo/dist/index.html. The list is one signal of values; the effect that reads it
 // draws the list again whenever an item is added, ticked or removed.
-
-import "std/reactive"
-import "std/web"
+import std.reactive
+import std.web
 
 struct Todo {
     text: str
@@ -31,20 +30,20 @@ fn without(list: [Todo], index: int) -> [Todo] {
 }
 
 fn main() {
-    app = Document.app()
+    app = web.Document.app()
     app.add_class("todo")
-    todos: Signal<[Todo]> = signal([Todo("Read the Kalinga book", true), Todo("Make a page with std/web", false)])
+    todos: reactive.Signal<[Todo]> = reactive.signal([Todo("Read the Kalinga book", true), Todo("Make a page with std.web", false)])
 
-    title = app.append(Document.create(Tag.H1))
+    title = app.append(web.Document.create(web.Tag.H1))
     title.set_text("To do")
 
-    form = app.append(Document.create(Tag.Form))
-    field = form.append(Document.input(InputType.Text))
+    form = app.append(web.Document.create(web.Tag.Form))
+    field = form.append(web.Document.input(web.InputType.Text))
     field.set_attr("placeholder", "Something to do")
     field.set_attr("aria-label", "Something to do")
-    add = form.append(Document.create(Tag.Button))
+    add = form.append(web.Document.create(web.Tag.Button))
     add.set_text("Add")
-    form.on(EventKind.Submit, fn(e: Event) {
+    form.on(web.EventKind.Submit, fn(e: web.Event) {
         e.prevent_default()
         text = field.value().trim()
         if text != "" {
@@ -57,25 +56,25 @@ fn main() {
         }
     })
 
-    items = app.append(Document.create(Tag.Ul))
-    left = app.append(Document.create(Tag.P))
+    items = app.append(web.Document.create(web.Tag.Ul))
+    left = app.append(web.Document.create(web.Tag.P))
     left.add_class("left")
-    effect(fn() {
+    reactive.effect(fn() {
         list = todos.get()
         items.clear()
         for i, t in list {
-            item = items.append(Document.create(Tag.Li))
+            item = items.append(web.Document.create(web.Tag.Li))
             item.toggle_class("done", t.done)
-            tick = item.append(Document.input(InputType.Checkbox))
+            tick = item.append(web.Document.input(web.InputType.Checkbox))
             tick.set_checked(t.done)
             tick.set_attr("aria-label", "Done")
-            tick.on(EventKind.Change, fn(e: Event) { todos.update(fn(l: [Todo]) -> [Todo] { return toggled(l, i) }) })
-            label = item.append(Document.create(Tag.Span))
+            tick.on(web.EventKind.Change, fn(e: web.Event) { todos.update(fn(l: [Todo]) -> [Todo] { return toggled(l, i) }) })
+            label = item.append(web.Document.create(web.Tag.Span))
             label.set_text(t.text)
-            remove = item.append(Document.create(Tag.Button))
+            remove = item.append(web.Document.create(web.Tag.Button))
             remove.set_text("×")
             remove.set_attr("aria-label", "Remove")
-            remove.on(EventKind.Click, fn(e: Event) { todos.update(fn(l: [Todo]) -> [Todo] { return without(l, i) }) })
+            remove.on(web.EventKind.Click, fn(e: web.Event) { todos.update(fn(l: [Todo]) -> [Todo] { return without(l, i) }) })
         }
         open = list.filter(fn(t) => !t.done)
         left.set_text("{len(open)} of {len(list)} left")

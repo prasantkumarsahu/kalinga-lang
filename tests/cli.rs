@@ -14,7 +14,7 @@ fn stderr(out: &Output) -> String {
 
 /// A scratch file for one test.
 fn scratch(name: &str, source: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("kalinga-tests");
+    let dir = std::env::temp_dir().join("kalinga-tests").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, source).unwrap();
@@ -37,7 +37,7 @@ fn version_flags() {
 
 #[test]
 fn emit_produces_rust() {
-    let out = kalinga(&["emit", "examples/oop.kl"]);
+    let out = kalinga(&["emit", "examples/oop/main.kl"]);
     let rust = String::from_utf8_lossy(&out.stdout);
     assert!(rust.contains("struct Dog"));
     assert!(rust.contains("trait __I_Animal"));
@@ -62,8 +62,9 @@ fn check_reads_stdin() {
 #[test]
 fn check_accepts_files_without_main() {
     // Files meant to be imported have no `main`; `check` accepts them, `run` does not.
-    assert_eq!(kalinga(&["check", "examples/shapes/geometry.kl"]).status.code(), Some(0));
-    let out = kalinga(&["run", "examples/shapes/geometry.kl"]);
+    let file = scratch("helper.kl", "fn helper() {}");
+    assert_eq!(kalinga(&["check", file.to_str().unwrap()]).status.code(), Some(0));
+    let out = kalinga(&["run", file.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("program has no `fn main()`"), "{}", stderr(&out));
 }
@@ -113,7 +114,7 @@ fn game_window_smoke() {
     std::fs::write(
         &src,
         format!(
-            "import \"std/game\"\n\nclass Smoke : Game {{\n    frame: int\n\n    override fn update(input: Input, dt: float) {{\n        self.frame += 1\n        if self.frame >= 5 {{\n            input.quit()\n        }}\n    }}\n\n    override fn draw(screen: Screen) {{\n        screen.clear(Color.BLACK)\n        screen.rect(Rect(10.0, 10.0, 50.0, 50.0), Color.YELLOW)\n        if self.frame == 3 {{\n            screen.screenshot({:?})\n        }}\n    }}\n}}\n\nfn main() {{\n    g = Smoke()\n    Window.run(\"smoke\", 200, 100, g)\n    println(\"frames\", g.frame)\n}}\n",
+            "import std.game\nimport std.math2d\n\nclass Smoke : game.Game {{\n    var frame: int\n\n    override fn update(input: game.Input, dt: float) {{\n        self.frame += 1\n        if self.frame >= 5 {{\n            input.quit()\n        }}\n    }}\n\n    override fn draw(screen: game.Screen) {{\n        screen.clear(game.Color.BLACK)\n        screen.rect(math2d.Rect(10.0, 10.0, 50.0, 50.0), game.Color.YELLOW)\n        if self.frame == 3 {{\n            screen.screenshot({:?})\n        }}\n    }}\n}}\n\nfn main() {{\n    g = Smoke()\n    game.Window.run(\"smoke\", 200, 100, g)\n    println(\"frames\", g.frame)\n}}\n",
             shot.to_str().unwrap()
         ),
     )

@@ -1,12 +1,12 @@
 // Whole-number literals are floats wherever a float is expected.
-import "std/math2d"
+import std.math2d
 
 fn speed(x: float) -> float {
     return x * 2
 }
 
 fn main() {
-    v = Vec2(600, 300)
+    v = math2d.Vec2(600, 300)
     w: float = 5
     z = -3
     n: float = -3

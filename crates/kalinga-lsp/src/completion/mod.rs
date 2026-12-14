@@ -50,7 +50,7 @@ pub fn items_at(world: &mut World, uri: &Url, text: &str, word_start: usize, off
     let good = world.stable_snapshot(uri, text::line_index(text, offset));
     match context(text, offset, word_start) {
         Context::Nothing => vec![],
-        Context::ImportPath => import_paths(uri, text, offset),
+        Context::ImportPath => import_paths(world, uri, text, offset),
         Context::TopLevel => top_level(),
         Context::Type => good.map(|s| types(&s)).unwrap_or_default(),
         Context::ClassHeader => good.map(|s| bases(&s)).unwrap_or_default(),
@@ -124,35 +124,57 @@ fn expression(world: &mut World, uri: &Url, text: &str, word_start: usize, offse
     out
 }
 
-/// `import "...": the `.kl` files next to this one (and in folders below it), the
-/// standard modules and the project's packages. Each replaces the whole path typed so far,
-/// so the editor matches against all of it (`/` and `.` included).
-fn import_paths(uri: &Url, text: &str, offset: usize) -> Vec<CompletionItem> {
-    let this_file = uri.to_file_path().ok();
-    let mut out: Vec<CompletionItem> = vec![];
-    if let Some(dir) = this_file.as_ref().and_then(|f| f.parent()) {
-        let mut files = vec![];
-        kl_files_below(dir, dir, 0, &mut files);
-        files.sort();
-        for (path, rel) in files {
-            if this_file.as_ref().is_some_and(|f| *f == path) {
-                continue;
+/// Complete whole module paths, including nested directories and dependencies.
+fn import_paths(world: &World, uri: &Url, text: &str, offset: usize) -> Vec<CompletionItem> {
+    use kalinga_project::{Mode, find_project, read_manifest, resolve, unit_name};
+    let mut paths: std::collections::BTreeSet<String> =
+        kalinga_driver::std_modules().into_iter().map(|m| format!("std.{m}")).collect();
+    let mut roots = vec![];
+    if let Ok(file) = uri.to_file_path() {
+        if let Some(dir) = find_project(&file) {
+            if let Ok(m) = read_manifest(&dir) {
+                roots.push((unit_name(&m.name), dir.join("src")));
             }
-            out.push(item(&rel, CompletionItemKind::FILE, Some("file".into()), None));
+            if let Ok(r) = resolve(&dir, Mode::Offline) {
+                roots.extend(r.packages.into_iter().map(|(n, p)| (unit_name(&n), p.join("src"))));
+            }
+        } else if let Some(dir) = file.parent() {
+            roots.push((unit_name(&dir.file_name().unwrap_or_default().to_string_lossy()), dir.to_path_buf()));
+        }
+        for (root, base) in roots {
+            let mut dirs = vec![base.clone()];
+            let mut files: Vec<_> = world.uris().iter().filter_map(|u| u.to_file_path().ok()).collect();
+            while let Some(dir) = dirs.pop() {
+                if let Ok(entries) = dir.read_dir() {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if p.is_symlink() {
+                            continue;
+                        }
+                        if p.is_dir() {
+                            let n = entry.file_name();
+                            if !n.to_string_lossy().starts_with('.') && n != "target" && n != "node_modules" {
+                                dirs.push(p);
+                            }
+                        } else {
+                            files.push(p);
+                        }
+                    }
+                }
+            }
+            for f in files {
+                if f.extension().is_none_or(|e| e != "kl") || f.parent() == file.parent() {
+                    continue;
+                }
+                if let Some(rel) = f.parent().and_then(|d| d.strip_prefix(&base).ok()) {
+                    paths.insert(rel.iter().fold(root.clone(), |m, n| format!("{m}.{}", n.to_string_lossy())));
+                }
+            }
         }
     }
-    out.extend(
-        kalinga_driver::std_modules()
-            .iter()
-            .map(|m| item(&format!("std/{}", m), CompletionItemKind::MODULE, Some("standard module".into()), None)),
-    );
-    let project = this_file.as_deref().and_then(kalinga_project::find_project);
-    if let Some(r) = project.and_then(|p| kalinga_project::resolve(&p, kalinga_project::Mode::Offline).ok()) {
-        out.extend(r.packages.keys().map(|name| item(name, CompletionItemKind::MODULE, Some("package".into()), None)));
-    }
-    // From just after the opening `"` to the cursor.
-    let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
-    let quote = text[line_start..offset].find('"').map_or(offset, |i| line_start + i + 1);
+    let mut out: Vec<_> =
+        paths.into_iter().map(|name| item(&name, CompletionItemKind::MODULE, Some("module".into()), None)).collect();
+    let quote = text[..offset].trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.')).len();
     let (line, col) = text::line_col_of_offset(text, quote);
     let (end_line, end_col) = text::line_col_of_offset(text, offset);
     let range = Range::new(text::position(text, line, col), text::position(text, end_line, end_col));
@@ -165,31 +187,6 @@ fn import_paths(uri: &Url, text: &str, offset: usize) -> Vec<CompletionItem> {
     out
 }
 
-/// The `.kl` files in `dir` and its folders (a few levels down, skipping hidden folders and
-/// build output), as (path, path relative to `base` written with `/`).
-fn kl_files_below(
-    base: &std::path::Path,
-    dir: &std::path::Path,
-    depth: usize,
-    out: &mut Vec<(std::path::PathBuf, String)>,
-) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if path.is_dir() {
-            if depth < 3 && !name.starts_with('.') && !matches!(name.as_str(), "target" | "node_modules") {
-                kl_files_below(base, &path, depth + 1, out);
-            }
-        } else if name.ends_with(".kl") {
-            let rel = path.strip_prefix(base).unwrap_or(&path);
-            let rel: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
-            out.push((path.clone(), rel.join("/")));
-        }
-    }
-}
-
-/// The names given to packages with `import "..." as name`.
 fn aliases(snap: &crate::snapshot::Snapshot) -> Vec<CompletionItem> {
     let Some(prog) = &snap.analysis.program else { return vec![] };
     prog.imports
@@ -197,7 +194,12 @@ fn aliases(snap: &crate::snapshot::Snapshot) -> Vec<CompletionItem> {
         .filter(|i| i.pos.file == 0)
         .filter_map(|i| {
             let alias = i.alias.as_ref()?;
-            Some(item(alias, CompletionItemKind::MODULE, Some(format!("import \"{}\" as {}", i.path, alias)), None))
+            Some(item(
+                alias,
+                CompletionItemKind::MODULE,
+                Some(format!("import {} as {}", i.segments.join("."), alias)),
+                None,
+            ))
         })
         .collect()
 }

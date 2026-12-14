@@ -305,7 +305,7 @@ main.kl:6:9: error: `await` can only be used inside an `async fn` (not inside a 
 | Computing: path finding, generation, number crunching | threads (`Thread.spawn`, `par_map`) |
 | Both | spawn the computation on a thread and `await` the task |
 
-In a game made with `std/game` (chapter 22), `update` and `draw` are plain functions
+In a game made with `std.game` (chapter 22), `update` and `draw` are plain functions
 called every frame; use threads for heavy work there.
 
 ---

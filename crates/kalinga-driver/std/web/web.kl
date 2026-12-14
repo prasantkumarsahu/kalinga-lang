@@ -1,21 +1,19 @@
-// The browser, for web builds (`kalinga build --web`). Use with `import "std/web"`.
+// The browser, for web builds (`kalinga build --web`). Use with `import std.web`.
 //
 // Low-level building blocks only: elements of the page, events, timers, storage, the
-// address bar and the window, with HTTP requests from `std/http`. Elements, events and
+// address bar and the window, with HTTP requests from `std.http`. Elements, events and
 // listeners are small handles: copies of one are the same thing on the page. Frameworks
 // (components, routers) belong in packages built on top of it.
 
-import "std/http"
-
 /// A node of the page (an element or a text node), for your own `js { }` code.
-extern type JsNode
+public extern type JsNode
 /// A browser event, for your own `js { }` code.
-extern type JsEvent
+public extern type JsEvent
 /// What `removeEventListener` needs to undo an `on`.
-extern type JsListener
+public extern type JsListener
 
 /// The kinds of events `on` listens for; `Other("name")` for any other event.
-enum EventKind {
+public enum EventKind {
     /// A click (or a tap, or Enter on a button).
     Click
     DoubleClick
@@ -56,7 +54,7 @@ enum EventKind {
 }
 
 /// The kinds of elements `Document.create` makes; `Other("name")` for any other tag.
-enum Tag {
+public enum Tag {
     Div
     Span
     P
@@ -111,7 +109,7 @@ enum Tag {
 }
 
 /// The kinds of `Tag.Input`, for `Document.input`.
-enum InputType {
+public enum InputType {
     Text
     Number
     Password
@@ -131,7 +129,7 @@ enum InputType {
 }
 
 /// A key of the keyboard, from `Event.key()`.
-enum Key {
+public enum Key {
     Enter
     Escape
     Tab
@@ -158,7 +156,7 @@ enum Key {
 }
 
 /// A mouse button, from `Event.button()`.
-enum MouseButton {
+public enum MouseButton {
     Left
     Middle
     Right
@@ -167,7 +165,7 @@ enum MouseButton {
 }
 
 /// An element (or text node) of the page.
-struct Element {
+public struct Element {
     node: JsNode
 
     /// The text inside, without tags.
@@ -315,7 +313,7 @@ struct Element {
 }
 
 /// What happened, given to an event handler.
-struct Event {
+public struct Event {
     event: JsEvent
 
     /// What kind of event it is: `EventKind.Click`, `EventKind.Input`, ...
@@ -373,7 +371,7 @@ struct Event {
 }
 
 /// An event handler added with `on`.
-struct Listener {
+public struct Listener {
     listener: JsListener
 
     /// Stops calling the handler.
@@ -383,7 +381,7 @@ struct Listener {
 }
 
 /// The page.
-class Document {
+public class Document {
     /// A new element: `Document.create(Tag.Button)` (an empty text node for `Tag.Text`).
     static fn create(tag: Tag) -> Element {
         return match tag {
@@ -444,7 +442,7 @@ class Document {
 }
 
 /// Code that runs later, once or again and again.
-struct Timer {
+public struct Timer {
     id: int
 
     /// Runs `f` once, `seconds` from now.
@@ -463,7 +461,7 @@ struct Timer {
 }
 
 /// The browser's next screen update, for animation.
-struct Frame {
+public struct Frame {
     id: int
 
     /// Runs `f` before the next frame is drawn, with the time in seconds.
@@ -477,7 +475,7 @@ struct Frame {
 }
 
 /// Text saved in the browser (`localStorage`), kept after the page is closed.
-class Storage {
+public class Storage {
     static fn get(key: str) -> str? {
         return web_storage_get(key)
     }
@@ -492,7 +490,7 @@ class Storage {
 }
 
 /// The address of the page.
-class Location {
+public class Location {
     /// `"/items/3"`
     static fn path() -> str {
         return web_location("pathname")
@@ -515,7 +513,7 @@ class Location {
 }
 
 /// Moving between addresses without loading a new page.
-class History {
+public class History {
     /// Shows `path` in the address bar, as a new entry (the back button returns).
     static fn push(path: str) {
         web_history(path, true)
@@ -533,7 +531,7 @@ class History {
 }
 
 /// The browser window.
-class Window {
+public class Window {
     /// The size of the page area, in pixels.
     static fn width() -> float {
         return web_window_size(true)

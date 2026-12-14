@@ -1,13 +1,13 @@
 // Pong rules, kept apart from drawing so they can be tested without a window.
-import "std/math2d"
+import std.math2d
 
 struct Ball {
-    var pos: Vec2
-    var vel: Vec2
+    var pos: math2d.Vec2
+    var vel: math2d.Vec2
     radius: float = 8.0
 
-    fn rect() -> Rect {
-        return Rect(self.pos.x - self.radius, self.pos.y - self.radius, self.radius * 2.0, self.radius * 2.0)
+    fn rect() -> math2d.Rect {
+        return math2d.Rect(self.pos.x - self.radius, self.pos.y - self.radius, self.radius * 2.0, self.radius * 2.0)
     }
 }
 
@@ -28,12 +28,12 @@ fn move_ball(b: Ball, dt: float, height: float) -> Ball {
 
 /// Sends the ball back from a paddle. Hitting near the paddle's ends gives a steeper
 /// angle, and every hit makes the ball a little faster.
-fn bounce_off(b: Ball, paddle: Rect, to_right: bool) -> Ball {
+fn bounce_off(b: Ball, paddle: math2d.Rect, to_right: bool) -> Ball {
     var next = b
     offset = Math.clamp((b.pos.y - paddle.center().y) / (paddle.h / 2.0), -1.0, 1.0)
     speed = b.vel.length() * 1.05
     angle = offset * Math.PI / 3.0
-    var dir = Vec2.from_angle(angle, speed)
+    var dir = math2d.Vec2.from_angle(angle, speed)
     if !to_right {
         dir.x = -dir.x
     }
@@ -48,19 +48,19 @@ fn bounce_off(b: Ball, paddle: Rect, to_right: bool) -> Ball {
 }
 
 /// A computer paddle that follows `target_y` at a limited speed.
-fn follow(paddle: Rect, target_y: float, speed: float, dt: float, height: float) -> Rect {
+fn follow(paddle: math2d.Rect, target_y: float, speed: float, dt: float, height: float) -> math2d.Rect {
     center = paddle.center().y
     step = Math.clamp(target_y - center, -speed * dt, speed * dt)
     y = Math.clamp(paddle.y + step, 0.0, height - paddle.h)
-    return Rect(paddle.x, y, paddle.w, paddle.h)
+    return math2d.Rect(paddle.x, y, paddle.w, paddle.h)
 }
 
 /// A new ball in the middle, heading towards the player who lost the last point.
 fn serve(width: float, height: float, to_right: bool) -> Ball {
     angle = (Random.float() - 0.5) * Math.PI / 3.0
-    var vel = Vec2.from_angle(angle, 360.0)
+    var vel = math2d.Vec2.from_angle(angle, 360.0)
     if !to_right {
         vel.x = -vel.x
     }
-    return Ball(Vec2(width / 2.0, height / 2.0), vel)
+    return Ball(math2d.Vec2(width / 2.0, height / 2.0), vel)
 }

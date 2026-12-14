@@ -1,2 +1,2 @@
-import "std/nope"
+import std.nope
 fn main() {}

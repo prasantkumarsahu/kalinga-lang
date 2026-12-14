@@ -266,7 +266,7 @@ fn imported_declarations_are_offered() {
     let dir = temp_dir("imported");
     std::fs::write(dir.join("lib.kl"), "class Tool {\n    size: int\n}\nfn helper(n: int) -> int { return n }\n")
         .expect("write");
-    let src = "import \"lib.kl\"\nfn main() {\n    t = Tool()\n    t.|\n}\n";
+    let src = "// sibling declarations\nfn main() {\n    t = Tool()\n    t.|\n}\n";
     assert_eq!(labels(&complete_in(&dir, src)), ["size"]);
     let general = complete_in(&dir, &src.replace("t.|", "|"));
     assert!(has(&general, "helper"));
@@ -384,24 +384,24 @@ fn import_as_namespaces() {
     )
     .expect("write");
     std::fs::write(dir.join("geo/utkal.toml"), "[package]\nname = \"geo\"\nversion = \"0.1.0\"\n").expect("write");
-    let lib = "struct Point {\n    x: int\n    y: int\n    fn sum() -> int { return self.x + self.y }\n    static fn origin() -> Point { return Point(0, 0) }\n}\nfn describe(p: Point) -> str { return \"p\" }\n";
+    let lib = "public struct Point {\n    x: int\n    y: int\n    fn sum() -> int { return self.x + self.y }\n    static fn origin() -> Point { return Point(0, 0) }\n}\npublic fn describe(p: Point) -> str { return \"p\" }\n";
     std::fs::write(dir.join("geo/src/lib.kl"), lib).expect("write");
-    let run = |body: &str| complete_in(&dir, &format!("import \"geo\" as g\nfn main() {{\n{}\n}}\n", body));
+    let run = |body: &str| complete_in(&dir, &format!("import geo as g\nfn main() {{\n{}\n}}\n", body));
     assert_eq!(labels(&run("    g.|")), ["Point", "describe"]);
     assert_eq!(labels(&run("    p = g.Point(1, 2)\n    p.|")), ["sum", "x", "y"]);
     assert_eq!(labels(&run("    g.Point.|")), ["origin"]);
     let general = run("    |");
     assert!(has(&general, "g"));
     assert!(!has(&general, "describe"), "aliased names stay behind the alias");
-    let sig = signature_in(&dir, "import \"geo\" as g\nfn main() {\n    g.describe(|\n}\n");
+    let sig = signature_in(&dir, "import geo as g\nfn main() {\n    g.describe(|\n}\n");
     // Types are shown as this file writes them.
     assert_eq!(sig.map(|s| s.0).as_deref(), Some("g.describe(p: g.Point) -> str"));
 }
 
 #[test]
 fn package_and_std_import_paths() {
-    let items = complete("import \"|");
-    for m in ["std/game", "std/math2d", "std/fs", "std/reactive", "std/json", "std/http"] {
+    let items = complete("import |");
+    for m in ["std.game", "std.math2d", "std.fs", "std.reactive", "std.json", "std.http"] {
         assert!(has(&items, m), "{}", m);
     }
 }
@@ -414,19 +414,14 @@ fn import_paths_offer_the_kl_files_next_to_this_one() {
     for f in ["domain.kl", "storage.kl", "ui/screens.kl", "target/old.kl", "notes.txt"] {
         std::fs::write(dir.join(f), "").expect("write");
     }
-    let items = complete_in(&dir, "import \"|");
-    for f in ["domain.kl", "storage.kl", "ui/screens.kl", "std/reactive"] {
-        assert!(has(&items, f), "{} in {:?}", f, labels(&items));
-    }
-    assert!(!has(&items, "main.kl"), "not the file itself");
-    assert!(!has(&items, "target/old.kl"), "not build output");
-    assert!(!has(&items, "notes.txt"));
-    // The item replaces what is typed after the quote, so `ui/sc` still matches.
-    let items = complete_in(&dir, "import \"ui/sc|");
-    let it = find(&items, "ui/screens.kl");
+    let items = complete_in(&dir, "import |");
+    assert!(has(&items, "import_files.ui"));
+    assert!(!has(&items, "domain.kl") && !has(&items, "import_files.target"));
+    let items = complete_in(&dir, "import import_files.u|");
+    let it = find(&items, "import_files.ui");
     let Some(lsp_types::CompletionTextEdit::Edit(edit)) = &it.text_edit else { panic!("a text edit") };
-    assert_eq!((edit.range.start.character, edit.range.end.character), (8, 13));
-    assert_eq!(edit.new_text, "ui/screens.kl");
+    assert_eq!((edit.range.start.character, edit.range.end.character), (7, 21));
+    assert_eq!(edit.new_text, "import_files.ui");
 }
 
 #[test]
@@ -482,9 +477,9 @@ fn trigger_characters_only_open_a_list_where_they_mean_one() {
     let at = |src: &str, trigger: &str| complete_triggered(src, trigger);
     assert!(!at("fn main() {\n    println(\"hi {|}\")\n}\n", "{").is_empty(), "`{{` in a string");
     assert!(at("fn main() {|\n}\n", "{").is_empty(), "`{{` opening a block");
-    assert!(!at("import \"|", "\"").is_empty(), "`\"` in an import");
+    assert!(!at("import |", "\"").is_empty(), "`\"` in an import");
     assert!(at("fn main() {\n    s = \"|\n}\n", "\"").is_empty(), "`\"` starting a string");
-    assert!(!at("import \"std/|", "/").is_empty(), "`/` in an import path");
+    assert!(!at("import std.|", "/").is_empty(), "`/` in an import path");
     assert!(at("fn main() {\n    x = 4 /|\n}\n", "/").is_empty(), "`/` dividing");
 }
 
@@ -505,4 +500,13 @@ fn classes_with_show_offer_the_generated_as_str() {
     let src = "class Dog : Show {\n    name: str = \"Rex\"\n}\nfn main() {\n    d = Dog()\n    d.|\n}\n";
     let items = complete(src);
     assert_eq!(labels(&items), ["as_str", "name"]);
+}
+
+#[test]
+fn module_completion_filters_private_declarations() {
+    let dir = temp_dir("exports");
+    std::fs::create_dir_all(dir.join("accounts")).unwrap();
+    std::fs::write(dir.join("accounts/types.kl"), "public struct User { id: int }\nfn hidden() {}\n").unwrap();
+    let items = complete_in(&dir, "import exports.accounts\nfn main() {\n    accounts.|\n}\n");
+    assert!(has(&items, "User") && !has(&items, "hidden"), "{:?}", labels(&items));
 }

@@ -1,6 +1,6 @@
 # 22. Making a Game
 
-Kalinga comes with `std/game`: a window, 2D drawing, keyboard and mouse input, images and
+Kalinga comes with `std.game`: a window, 2D drawing, keyboard and mouse input, images and
 sounds. It is built on the Rust library [macroquad](https://macroquad.rs), so games run at
 native speed: drawing 10,000 sprites takes about as long per frame as the same program
 written directly in Rust.
@@ -8,16 +8,17 @@ written directly in Rust.
 ## A first game
 
 ```kalinga
-import "std/game"
+import std.game
+import std.math2d
 
-class Collector : Game {
-    var player: Vec2 = Vec2(400.0, 300.0)
-    var star: Vec2 = Vec2(100.0, 100.0)
+class Collector : game.Game {
+    var player: math2d.Vec2 = math2d.Vec2(400.0, 300.0)
+    var star: math2d.Vec2 = math2d.Vec2(100.0, 100.0)
     var score: int
 
-    override fn update(input: Input, dt: float) {
+    override fn update(input: game.Input, dt: float) {
         speed = 300.0
-        var dir = Vec2.zero()
+        var dir = math2d.Vec2.zero()
         if input.key_down("left") { dir.x -= 1.0 }
         if input.key_down("right") { dir.x += 1.0 }
         if input.key_down("up") { dir.y -= 1.0 }
@@ -26,23 +27,23 @@ class Collector : Game {
 
         if self.player.distance(self.star) < 30.0 {
             self.score += 1
-            self.star = Vec2(Random.float() * 760.0 + 20.0, Random.float() * 560.0 + 20.0)
+            self.star = math2d.Vec2(Random.float() * 760.0 + 20.0, Random.float() * 560.0 + 20.0)
         }
         if input.key_pressed("escape") {
             input.quit()
         }
     }
 
-    override fn draw(screen: Screen) {
-        screen.clear(Color.rgb(15, 20, 35))
-        screen.circle(self.star, 10.0, Color.YELLOW)
-        screen.circle(self.player, 20.0, Color.SKY)
-        screen.text("score: {self.score}", Vec2(20.0, 40.0), 32.0, Color.WHITE)
+    override fn draw(screen: game.Screen) {
+        screen.clear(game.Color.rgb(15, 20, 35))
+        screen.circle(self.star, 10.0, game.Color.YELLOW)
+        screen.circle(self.player, 20.0, game.Color.SKY)
+        screen.text("score: {self.score}", math2d.Vec2(20.0, 40.0), 32.0, game.Color.WHITE)
     }
 }
 
 fn main() {
-    Window.run("Collector", 800, 600, Collector())
+    game.Window.run("Collector", 800, 600, Collector())
 }
 ```
 
@@ -80,7 +81,7 @@ It returns when the window is closed or `input.quit()` is called.
 
 ## Vectors and rectangles
 
-`std/game` includes `std/math2d`, two structs with operators (chapter 14):
+Import `std.math2d` separately to use, two structs with operators (chapter 14):
 
 | `Vec2` | |
 |---|---|
@@ -133,25 +134,26 @@ Key names: `"a"`…`"z"`, `"0"`…`"9"`, `"left"`, `"right"`, `"up"`, `"down"`, 
 Loading can fail (a missing or broken file), so `load` returns a `Result` (chapter 16):
 
 ```kalinga
-import "std/game"
+import std.game
+import std.math2d
 
-class Shooter : Game {
-    ship: Image?
-    laser: Sound?
-    pos: Vec2 = Vec2(400.0, 500.0)
+class Shooter : game.Game {
+    ship: game.Image?
+    laser: game.Sound?
+    pos: math2d.Vec2 = math2d.Vec2(400.0, 500.0)
 
     init() {
-        match Image.load("assets/ship.png") {
+        match game.Image.load("assets/ship.png") {
             Ok(img) => self.ship = img
             Err(e) => println("no ship image:", e)
         }
-        match Sound.load("assets/laser.wav") {
+        match game.Sound.load("assets/laser.wav") {
             Ok(s) => self.laser = s
             Err(e) => println("no laser sound:", e)
         }
     }
 
-    override fn update(input: Input, dt: float) {
+    override fn update(input: game.Input, dt: float) {
         if input.key_pressed("space") {
             if s = self.laser {
                 s.play()
@@ -159,18 +161,18 @@ class Shooter : Game {
         }
     }
 
-    override fn draw(screen: Screen) {
-        screen.clear(Color.BLACK)
+    override fn draw(screen: game.Screen) {
+        screen.clear(game.Color.BLACK)
         if img = self.ship {
             screen.image(img, self.pos)
         } else {
-            screen.triangle(self.pos, self.pos + Vec2(-15.0, 30.0), self.pos + Vec2(15.0, 30.0), Color.WHITE)
+            screen.triangle(self.pos, self.pos + math2d.Vec2(-15.0, 30.0), self.pos + math2d.Vec2(15.0, 30.0), game.Color.WHITE)
         }
     }
 }
 
 fn main() {
-    Window.run("Shooter", 800, 600, Shooter())
+    game.Window.run("Shooter", 800, 600, Shooter())
 }
 ```
 
@@ -185,7 +187,7 @@ without a window. The Pong example does this:
 
 ```text
 examples/pong/
-├── main.kl     fn main() { Window.run("Kalinga Pong", 800, 600, Pong()) }
+├── main.kl     fn main() { game.Window.run("Kalinga Pong", 800, 600, Pong()) }
 ├── pong.kl     class Pong : Game: input, scores, drawing
 └── logic.kl    struct Ball, move_ball, bounce_off, follow, serve: pure game rules
 ```
@@ -219,7 +221,7 @@ cd my-game
 utkal run
 ```
 
-`import "std/game"` works the same inside a project.
+`import std.game` works the same inside a project.
 
 ---
 

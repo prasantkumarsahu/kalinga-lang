@@ -8,7 +8,7 @@ chapters linked from the [docs index](README.md).
 - Extension `.kl`, encoded as UTF-8.
 - A file contains `import`, `use`, `extern`, `fn`, `class`, `struct`, `interface` and `enum`
   declarations, in any order.
-- Exactly one `fn main()` (across all imported files) with no parameters and no return type.
+- Exactly one `fn main()` (in the application root module) with no parameters and no return type.
 
 ## Lexical structure
 
@@ -138,9 +138,8 @@ fn NAME(PARAM, ...) [-> TYPE] { ... }
 async fn NAME(PARAM, ...) [-> TYPE] { ... }          calling it gives Async<TYPE>
 NAME: TYPE = EXPR                                    a fixed value, set at compile time
 
-import "FILE.kl"                                     a file, relative to this one
-import "std/MODULE"                                  a standard module
-import "PACKAGE[/FILE]" [as ALIAS]                   a utkal package; ALIAS.Name
+import PACKAGE[.MODULE...] [as ALIAS]                qualified namespace in this file
+[public | private] DECLARATION                       module-private by default
 
 [abstract] class NAME[<T, ...>] [: BASE_OR_INTERFACE, ...] {   also Show, Eq, Ord
     [private] [var] FIELD: TYPE [= EXPR]             fixed unless `var`: set by its default or init
@@ -266,7 +265,7 @@ Library functions: `Math.*`, `Random.*` and `Time.*` (chapter 15), `Time.wait(s)
 ## Grammar (EBNF)
 
 ```text
-program     = { import | use | extern | { attribute } ( function | class | struct | interface | enum | value ) | test } ;
+program     = { import | use | extern | { attribute } [ "public" | "private" ] ( function | class | struct | interface | enum | value ) | test } ;
 attribute   = "#[" IDENT [ "(" [ STRING { "," STRING } ] ")" ] "]" ;   (* before items and members *)
 test        = "test" "fn" IDENT "(" ")" block ;
 value       = IDENT ":" type "=" const_expr ;                    (* a top-level fixed value *)
@@ -274,7 +273,7 @@ static      = "static" [ "var" ] IDENT ":" type "=" const_expr ;
 const_expr  = expr ;    (* literals, operators, static and top-level values, none, [..], {..}, (..),
                            enum variants and struct values of those; no calls or class objects *)
 field       = { modifier } [ "var" ] IDENT ":" type [ "=" expr ] ;
-import      = "import" STRING [ "as" IDENT ] ;
+import      = "import" IDENT { "." IDENT } [ "as" IDENT ] ;
 use         = "use" ( "rust" STRING | "crate" STRING "=" STRING [ "features" "[" STRING { "," STRING } "]" ] ) ;
 extern      = "extern" ( "type" IDENT | "fn" IDENT params [ "->" type ] [ "=" ( STRING | "rust" RUST_BLOCK ) ] ) ;
 struct      = "struct" IDENT [ tparams ] [ ":" IDENT { "," IDENT } ] "{" { field

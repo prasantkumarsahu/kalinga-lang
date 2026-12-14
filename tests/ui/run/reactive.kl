@@ -1,4 +1,4 @@
-import "std/reactive"
+import std.reactive
 
 struct Todo {
     title: str
@@ -8,11 +8,11 @@ struct Todo {
 fn main() {
     // A diamond: two computed values over one signal, and an effect over both that runs
     // once per change.
-    n = signal(2)
-    square = computed(fn() => n.get() * n.get())
-    half = computed(fn() => n.get() / 2)
+    n = reactive.signal(2)
+    square = reactive.computed(fn() => n.get() * n.get())
+    half = reactive.computed(fn() => n.get() / 2)
     var runs = 0
-    effect(fn() {
+    reactive.effect(fn() {
         runs += 1
         println("n={n.peek()} square={square.get()} half={half.get()}")
     })
@@ -22,7 +22,7 @@ fn main() {
 
     // A computed value is only worked out when read, and only again after a change.
     var work = 0
-    slow = computed(fn() -> int {
+    slow = reactive.computed(fn() -> int {
         work += 1
         return n.get() + 1
     })
@@ -32,21 +32,21 @@ fn main() {
     println(slow.get(), work)
 
     // Batches: the effect sees only the final values.
-    first = signal("Asha")
-    last = signal("Rao")
-    full = computed(fn() => "{first.get()} {last.get()}")
-    effect(fn() {
+    first = reactive.signal("Asha")
+    last = reactive.signal("Rao")
+    full = reactive.computed(fn() => "{first.get()} {last.get()}")
+    reactive.effect(fn() {
         println("name:", full.get())
     })
-    batch(fn() {
+    reactive.batch(fn() {
         first.set("Ravi")
         last.set("Das")
     })
 
     // Signals of any type; an effect that only reads some of them.
-    todos = signal([Todo("write", false), Todo("test", true)])
-    left = computed(fn() => todos.get().filter(fn(t) => !t.done).len())
-    effect(fn() {
+    todos = reactive.signal([Todo("write", false), Todo("test", true)])
+    left = reactive.computed(fn() => todos.get().filter(fn(t) => !t.done).len())
+    reactive.effect(fn() {
         println("todo left:", left.get())
     })
     todos.update(fn(ts) -> [Todo] {
@@ -56,16 +56,16 @@ fn main() {
     })
 
     // Disposing: an effect stops, and a scope frees everything made in it.
-    ticks = signal(0)
-    e = effect(fn() {
+    ticks = reactive.signal(0)
+    e = reactive.effect(fn() {
         println("tick", ticks.get())
     })
     ticks.set(1)
     e.dispose()
     ticks.set(2)
-    s = scope()
+    s = reactive.scope()
     s.run(fn() {
-        effect(fn() {
+        reactive.effect(fn() {
             println("in scope:", ticks.get())
         })
     })

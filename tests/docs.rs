@@ -126,6 +126,11 @@ fn verify(b: &Block, id: usize) -> Option<String> {
     if code != 0 {
         return Some(format!("{}: does not compile:\n{}", at, checked));
     }
+    // Interactive games and web pages are type-checked above. Their adjacent
+    // text blocks can describe a window or a file tree, not console output.
+    if b.code.contains("import std.game") || b.code.contains("import std.web") {
+        return None;
+    }
     let expected = b.output.as_deref()?;
     // Each block runs in its own folder, so build files and files it writes never collide.
     let dir = std::env::temp_dir().join("kalinga-doc-tests").join(id.to_string());
@@ -141,7 +146,15 @@ fn doc_examples_match_their_output() {
     let blocks: Vec<Block> = doc_blocks()
         .into_iter()
         .filter(|b| b.expect_error || b.code.contains("fn main()") || b.code.contains("test fn"))
-        .filter(|b| !["import \"", "use rust \"", "use crate \""].iter().any(|n| b.code.contains(n)))
+        .filter(|b| {
+            // Standalone snippets have no project dependencies.
+            !b.code
+                .lines()
+                .map(str::trim_start)
+                .any(|line| line.starts_with("import ") && !line.starts_with("import std."))
+                && !b.code.contains("use rust \"")
+                && !b.code.contains("use crate \"")
+        })
         .collect();
     assert!(blocks.len() > 100, "only found {} doc examples", blocks.len());
     let queue = Mutex::new(blocks.iter().enumerate().collect::<Vec<_>>());

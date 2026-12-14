@@ -58,7 +58,7 @@ Common compile errors and what to do:
 | `` `?` can only be used in a function that returns a `Result` `` | `?` in a function that cannot fail | Return a `Result`, or `match` the value |
 | `` `Thread.spawn` cannot use `p` here `` | An object used inside a thread | Copy the values the thread needs, or use a `Channel` |
 | `` `await` can only be used inside an `async fn` `` | `await` in a normal function | Make the function `async`, or use `Async.run(...)` |
-| `` `Vec2` is defined in both `a` and `b` `` | Two imported packages have the name | `import "a" as a` and write `a.Vec2` |
+| `` `Vec2` is defined in both `a` and `b` `` | Two imported packages have the name | `import a` and write `a.Vec2` |
 | `` `N` is a fixed value and cannot be changed `` | Assigning to a top-level value | Use a `var`, or a `static var` member |
 | `` `X` is set when the program is compiled `` | A `static` or top-level value that calls a function or builds an object | Use a constant expression, or `static var x: T? = none` set at run time |
 | `` `if x = ...` unwraps an optional `` | `if x = 5` meant as a comparison | Write `==` |

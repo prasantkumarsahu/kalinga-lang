@@ -1,14 +1,6 @@
-//! Package namespaces.
-//!
-//! Every file belongs to a *unit*: the project itself (`""`), a utkal package (its name)
-//! or a bundled `std/` module (`std_name`). All units are compiled into one program, so
-//! when two units declare the same top-level name, all but one of the declarations are
-//! renamed to `Name__unit`. The unit that keeps the plain name is the one Rust glue can see
-//! (glue refers to Kalinga types as `crate::Name`), otherwise the project itself.
-//!
-//! References are then resolved per file: the file's own unit first, then the units it
-//! imports (an import also brings in what that unit imports), and `alias.Name` for
-//! `import "pkg" as alias`. Locals shadow top-level names and are never renamed.
+//! Directory modules share declarations within a unit. Only file-local aliases
+//! make other modules' public declarations visible. Rewrite names before type checking.
+mod exports;
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,12 +10,11 @@ use kalinga_syntax::error::{Result, Span, err};
 /// What the driver learned while loading files.
 #[derive(Default)]
 pub struct Units {
+    pub exports: HashMap<String, HashSet<String>>,
     /// Unit of each file (index = `Span::file`).
     pub file_unit: Vec<String>,
-    /// Per file: `import "pkg" as alias` → unit.
+    /// Per file: `import pkg as alias` → unit.
     pub file_aliases: Vec<HashMap<String, String>>,
-    /// Per unit: units it imports without an alias.
-    pub imports: HashMap<String, HashSet<String>>,
     /// Units containing Rust code (`use rust` or inline Rust bodies).
     pub rust_units: HashSet<String>,
 }
@@ -68,30 +59,25 @@ pub fn apply(prog: &mut Program, units: &Units) -> Result<DisplayNames> {
         add(n, *p);
     }
 
-    // 2. Units visible from each unit (its own, its imports, and their imports).
-    let all_units: HashSet<String> = units.file_unit.iter().cloned().collect();
-    let mut visible: HashMap<String, Vec<String>> = HashMap::new();
-    for u in &all_units {
-        let mut seen = vec![u.clone()];
-        let mut i = 0;
-        while i < seen.len() {
-            if let Some(next) = units.imports.get(&seen[i]) {
-                let mut next: Vec<&String> = next.iter().collect();
-                next.sort();
-                for n in next {
-                    if !seen.contains(n) {
-                        seen.push(n.clone());
-                    }
-                }
+    // 2. An import must not hide a declaration in the file's own module.
+    for import in &prog.imports {
+        if let Some(alias) = &import.alias {
+            if alias == "_" {
+                return err(String::from("invalid module alias `_`"), import.pos);
             }
-            i += 1;
+            if declared.get(alias).is_some_and(|owners| owners.contains(&unit_of(import.pos))) {
+                return err(
+                    format!("module alias `{alias}` conflicts with a declaration; choose another name with `as`"),
+                    import.pos,
+                );
+            }
         }
-        visible.insert(u.clone(), seen);
     }
-
-    // Rust glue names Kalinga types as `crate::Name`, so the units glue can see keep their names.
-    let glue_sees: HashSet<String> =
-        units.rust_units.iter().flat_map(|u| visible.get(u).cloned().unwrap_or_default()).collect();
+    exports::validate(prog, units, &declared)?;
+    let mut glue_sees = units.rust_units.clone();
+    if glue_sees.contains("std.game") {
+        glue_sees.insert("std.math2d".into());
+    }
 
     // 3. Rename clashing declarations.
     let mut renamed: HashMap<(String, String), String> = HashMap::new();
@@ -110,8 +96,8 @@ pub fn apply(prog: &mut Program, units: &Units) -> Result<DisplayNames> {
         };
         for u in us {
             if Some(u) != keeper.as_ref() {
-                let m = format!("{}__{}", name, u);
-                let shown = if u.is_empty() { name.clone() } else { format!("{}.{}", u.replace("std_", "std/"), name) };
+                let m = format!("{}__{}", name, u.bytes().map(|b| format!("{b:02x}")).collect::<String>());
+                let shown = if u.is_empty() { name.clone() } else { format!("{}.{}", u, name) };
                 display.push((m.clone(), shown));
                 renamed.insert((u.clone(), name.clone()), m);
             }
@@ -119,7 +105,7 @@ pub fn apply(prog: &mut Program, units: &Units) -> Result<DisplayNames> {
     }
 
     let values: HashSet<String> = prog.consts.iter().map(|c| c.name.clone()).collect();
-    let r = Resolver { units, declared: &declared, renamed: &renamed, visible: &visible, values: &values };
+    let r = Resolver { units, declared: &declared, renamed: &renamed, values: &values };
     r.rewrite(prog)?;
     Ok(display)
 }
@@ -131,7 +117,6 @@ struct Resolver<'a> {
     values: &'a HashSet<String>,
     declared: &'a HashMap<String, Vec<String>>,
     renamed: &'a HashMap<(String, String), String>,
-    visible: &'a HashMap<String, Vec<String>>,
 }
 
 /// Local variable names in scope while walking a body.
@@ -166,39 +151,36 @@ impl<'a> Resolver<'a> {
 
     /// Resolves a reference to top-level `name` from a file.
     fn resolve(&self, name: &str, pos: Span) -> Result<String> {
-        let Some(owners) = self.declared.get(name) else { return Ok(name.to_string()) };
-        if owners.len() < 2 {
-            return Ok(name.to_string());
+        if let Some((alias, item)) = name.split_once('.') {
+            return self
+                .resolve_qualified(alias, item, pos)
+                .unwrap_or_else(|| err(format!("unknown module alias `{alias}`"), pos));
         }
+        let Some(owners) = self.declared.get(name) else { return Ok(name.to_owned()) };
         let here = self.unit(pos);
-        let vis = &self.visible[&here];
         if owners.contains(&here) {
             return Ok(self.final_name(&here, name));
         }
-        let candidates: Vec<&String> = vis.iter().filter(|u| owners.contains(*u)).collect();
-        match candidates.len() {
-            1 => Ok(self.final_name(candidates[0], name)),
-            0 => err(
-                format!("`{}` is defined in several packages ({}); import the one you mean", name, show_units(owners)),
-                pos,
+        err(
+            format!(
+                "`{name}` is outside this module; use a qualified name such as `{}.{name}`",
+                owners[0].rsplit('.').next().unwrap_or_default()
             ),
-            _ => err(
-                format!(
-                    "`{}` is defined in both {}; use `import \"...\" as name` and write `name.{}`",
-                    name,
-                    show_units(&candidates.into_iter().cloned().collect::<Vec<_>>()),
-                    name
-                ),
-                pos,
-            ),
-        }
+            pos,
+        )
     }
 
-    /// `alias.Name` for `import "pkg" as alias`.
+    /// `alias.Name` for `import pkg as alias`.
     fn resolve_qualified(&self, alias: &str, name: &str, pos: Span) -> Option<Result<String>> {
         let unit = self.units.file_aliases.get(pos.file as usize)?.get(alias)?;
         if !self.declared.get(name).is_some_and(|us| us.contains(unit)) {
-            return Some(err(format!("package `{}` has no `{}`", alias, name), pos));
+            return Some(err(format!("module `{unit}` has no `{name}`"), pos));
+        }
+        if !self.units.exports.get(unit).is_some_and(|names| names.contains(name)) {
+            return Some(err(
+                format!("`{name}` is private to module `{unit}`; declare it as `public` to expose it"),
+                pos,
+            ));
         }
         Some(Ok(self.final_name(unit, name)))
     }
@@ -369,7 +351,10 @@ impl<'a> Resolver<'a> {
                         Some(r) => r?,
                         None => {
                             return err(
-                                format!("`{}` is not an imported package (use `import \"...\" as {}`)", alias, alias),
+                                format!(
+                                    "`{}` is not an imported module (use `import package.module as {}`)",
+                                    alias, alias
+                                ),
                                 *pos,
                             );
                         }
@@ -409,7 +394,7 @@ impl<'a> Resolver<'a> {
     /// Does `target = value` declare a fixed variable? Yes when the target is a name (or a
     /// tuple of names) that is neither a visible local nor a top-level value.
     fn declares(&self, target: &Expr, sc: &Scope) -> bool {
-        let new = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if !sc.has(n) && !self.values.contains(n));
+        let new = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if !sc.has(n) && !(self.values.contains(n) && self.declared.get(n).is_some_and(|us|us.contains(&self.unit(e.pos)))));
         match &target.kind {
             ExprKind::Ident(_) => new(target),
             ExprKind::Tuple(xs) => !xs.is_empty() && xs.iter().all(new),
@@ -543,10 +528,29 @@ impl<'a> Resolver<'a> {
         r
     }
 
+    fn pattern(&self, p: &mut Pattern, pos: Span) -> Result<()> {
+        match p {
+            Pattern::Variant(n, _) => {
+                if let Some((ty, name)) = n.rsplit_once('.') {
+                    self.resolve(ty, pos)?;
+                    *n = name.to_string();
+                }
+            }
+            Pattern::Tuple(parts) => {
+                for (p, at) in parts {
+                    self.pattern(p, *at)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// Match arms, each with its pattern's bindings in scope.
     fn arms(&self, arms: &mut [MatchArm], sc: &mut Scope) -> Result<()> {
         for arm in arms {
             sc.push();
+            self.pattern(&mut arm.pattern, arm.pos)?;
             pattern_names(&arm.pattern, &mut |b| sc.add(b));
             let r = self.block(&mut arm.body, sc);
             sc.pop();
@@ -686,14 +690,6 @@ impl<'a> Resolver<'a> {
         }
         Ok(())
     }
-}
-
-fn show_units(units: &[String]) -> String {
-    units
-        .iter()
-        .map(|u| if u.is_empty() { "this project".to_string() } else { format!("`{}`", u.replace("std_", "std/")) })
-        .collect::<Vec<_>>()
-        .join(" and ")
 }
 
 /// The names a pattern may bind: a variant's values, and the bare names inside a tuple.

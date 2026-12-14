@@ -1,11 +1,11 @@
-// JSON: reading it, building it and writing it. Use with `import "std/json"`.
+// JSON: reading it, building it and writing it. Use with `import std.json`.
 //
 // A `Json` is one JSON value. `Json.parse` reads text; `get`, `at` and the `as_...`
 // methods look inside and give `none` when something is not there, so they chain:
 // `doc.get("user")?.get("name")?.as_text()`.
 
 /// What a `Json` holds, to take apart with `match`.
-enum JsonValue {
+public enum JsonValue {
     Null
     Bool(value: bool)
     /// A number without a fraction or exponent.
@@ -19,7 +19,7 @@ enum JsonValue {
 }
 
 /// A JSON value.
-struct Json : Show, Eq {
+public struct Json: Show, Eq {
     value: JsonValue
 
     /// Reads JSON text. The error says where the text is wrong:

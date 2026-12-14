@@ -1,4 +1,4 @@
-import "std/math2d"
+import std.math2d
 
 struct Grid<T> {
     w: int
@@ -33,7 +33,7 @@ fn main() {
     println(nums.cells, nums == Grid(2, 2, [5, 0, 0, 0]))
     p = Pair("x", 3)
     println(p.swap(), p.swap().first + 1)
-    v = Vec2(1.0, 2.0)
+    v = math2d.Vec2(1.0, 2.0)
     println(2.0 * v, v * 3.0, 0.5 * (v + v))
     explicit = Grid<str>(1, 1, ["e"])
     println(explicit.get(0, 0))

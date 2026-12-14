@@ -21,8 +21,8 @@ rm -rf "$out"
 (cd "$root/site/script" && utkal build >/dev/null && cp dist/app.js "$out/assets/site.js")
 
 # Each live example runs on its own page, shown in an <iframe> on /play/.
-for file in "$root"/examples/web/*.kl; do
-  name="$(basename "$file" .kl)"
+for file in "$root"/examples/web/*/main.kl; do
+  name="$(basename "$(dirname "$file")")"
   kalinga build --web "$file" -o "$out/play/$name" >/dev/null
 done
 

@@ -94,11 +94,11 @@ fn package_aliases_and_their_members() {
     )
     .expect("write");
     std::fs::write(dir.join("mathx/utkal.toml"), "[package]\nname = \"mathx\"\nversion = \"0.1.0\"\n").expect("write");
-    let lib = "/// A 2D vector.\nstruct Vec2 {\n    x: float\n    y: float\n}\n/// Dot product.\nfn dot(a: Vec2, b: Vec2) -> float { return a.x * b.x }\n";
+    let lib = "/// A 2D vector.\npublic struct Vec2 {\n    x: float\n    y: float\n}\n/// Dot product.\npublic fn dot(a: Vec2, b: Vec2) -> float { return a.x * b.x }\n";
     std::fs::write(dir.join("mathx/src/lib.kl"), lib).expect("write");
-    let src = "import \"mathx\" as mx\nfn main() {\n    v = mx.Vec2(1.0, 2.0)\n    println(mx.dot(v, v), v.x)\n}\n";
+    let src = "import mathx as mx\nfn main() {\n    v = mx.Vec2(1.0, 2.0)\n    println(mx.dot(v, v), v.x)\n}\n";
     let at = |word: &str| hover_in(&dir, src, word, 0).map(|h| h.0).unwrap_or_default();
-    assert!(at("mx.Vec2").contains("import \"mathx\" as mx"), "{}", at("mx.Vec2"));
+    assert!(at("mx.Vec2").contains("import mathx as mx"), "{}", at("mx.Vec2"));
     assert!(at("dot").contains("Dot product."), "{}", at("dot"));
     assert!(at("Vec2(1.0").contains("A 2D vector."), "{}", at("Vec2(1.0"));
     assert!(at("v.x").contains("v: mx.Vec2"), "{}", at("v.x"));

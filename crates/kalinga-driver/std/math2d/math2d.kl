@@ -1,7 +1,7 @@
-// 2D math for games: vectors and rectangles. Use with `import "std/math2d"`.
+// 2D math for games: vectors and rectangles. Use with `import std.math2d`.
 
 /// A 2D vector (position, velocity, direction...).
-struct Vec2 {
+public struct Vec2 {
     var x: float
     var y: float
 
@@ -65,7 +65,7 @@ struct Vec2 {
 }
 
 /// An axis-aligned rectangle: top-left corner plus size.
-struct Rect {
+public struct Rect {
     var x: float
     var y: float
     var w: float

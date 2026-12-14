@@ -1,11 +1,11 @@
 # 15. Standard Library: Math, Random, Time, Files, JSON, HTTP
 
 Three built-in libraries are always available: `Math`, `Random` and `Time`. They are used
-like static methods: `Math.sqrt(2.0)`. Files and folders come with `import "std/fs"`
-([below](#files-and-folders-stdfs)), JSON with `import "std/json"`
-([below](#json-stdjson)), HTTP requests with `import "std/http"`
+like static methods: `Math.sqrt(2.0)`. Files and folders come with `import std.fs`
+([below](#files-and-folders-stdfs)), JSON with `import std.json`
+([below](#json-stdjson)), HTTP requests with `import std.http`
 ([below](#http-stdhttp)), and values that keep each other up to date with
-`import "std/reactive"` ([chapter 28](28-reactive.md)).
+`import std.reactive` ([chapter 28](28-reactive.md)).
 
 ## Math
 
@@ -123,23 +123,23 @@ fn main() {
 true
 ```
 
-## Files and folders: std/fs
+## Files and folders: std.fs
 
-`import "std/fs"` gives `File`, `Dir` and `Path`. Paths are relative to the folder the
+`import std.fs` gives `File`, `Dir` and `Path`. Paths are relative to the folder the
 program runs in, and `/` works on every system. Everything that can fail returns a
 `Result` (see [Error Handling](16-error-handling.md)) whose error says what went wrong:
 
 ```kalinga
-import "std/fs"
+import std.fs
 
 fn save(score: int) -> Result<void, str> {
-    Dir.create("saves")?
-    File.write(Path.join("saves", "best.txt"), "{score}\n")?
+    fs.Dir.create("saves")?
+    fs.File.write(fs.Path.join("saves", "best.txt"), "{score}\n")?
     return Ok()
 }
 
 fn load() -> Result<int, str> {
-    text = File.read("saves/best.txt")?
+    text = fs.File.read("saves/best.txt")?
     if n = text.trim().parse_int() {
         return Ok(n)
     }
@@ -148,8 +148,8 @@ fn load() -> Result<int, str> {
 
 fn main() {
     save(420).unwrap()
-    println(load(), Dir.list("saves").unwrap())
-    match File.read("missing.txt") {
+    println(load(), fs.Dir.list("saves").unwrap())
+    match fs.File.read("missing.txt") {
         Ok(text) => println(text)
         Err(e) => println(e)
     }
@@ -176,18 +176,18 @@ cannot read `missing.txt`: not found
 | `Path.join(a, b)` | `str` | `"saves" + "/" + "best.txt"` |
 | `Path.name(p)`, `Path.parent(p)`, `Path.extension(p)` | `str` | `"best.txt"`, `"saves"`, `"txt"` |
 
-## JSON: std/json
+## JSON: std.json
 
-`import "std/json"` reads and writes JSON. `Json.parse(text)` gives a `Result`, whose error
+`import std.json` reads and writes JSON. `Json.parse(text)` gives a `Result`, whose error
 says where the text is wrong. `get(key)`, `at(index)` and the `as_...` methods look inside
 and give `none` when something is missing or of another kind, so they chain with `?.`:
 
 ```kalinga
-import "std/json"
+import std.json
 
 fn main() {
     text = "{{\"user\": {{\"name\": \"Asha\", \"age\": 20}}, \"tags\": [\"a\", \"b\"]}}"
-    doc = Json.parse(text).unwrap()
+    doc = json.Json.parse(text).unwrap()
     if name = doc.get("user")?.get("name")?.as_text() {
         println("hello {name}")
     }
@@ -198,13 +198,13 @@ fn main() {
         }
     }
 
-    reply = Json.from_object({
-        "ok": Json.from_bool(true),
-        "scores": Json.from_list([Json.from_int(3), Json.from_float(4.5)]),
+    reply = json.Json.from_object({
+        "ok": json.Json.from_bool(true),
+        "scores": json.Json.from_list([json.Json.from_int(3), json.Json.from_float(4.5)]),
     })
     println(reply)
 
-    match Json.parse("[1, 2") {
+    match json.Json.parse("[1, 2") {
         Ok(_) => println("fine")
         Err(e) => println(e)
     }
@@ -239,21 +239,21 @@ line 1, column 6: expected `,` or `]`
 - A `Json` is a value, so `get` and `at` copy what they give. To go through a long list,
   use `as_list()` once rather than `at(i)` each time.
 
-## HTTP: std/http
+## HTTP: std.http
 
-`import "std/http"` sends HTTP requests, from native programs and from web pages alike.
+`import std.http` sends HTTP requests, from native programs and from web pages alike.
 The calls are `async` ([chapter 21](21-async.md)):
 
 ```kalinga
-import "std/http"
-import "std/json"
+import std.http
+import std.json
 
 async fn user_name(id: int) -> Result<str, str> {
-    r = (await Http.get("https://example.com/users/{id}"))?
+    r = (await http.Http.get("https://example.com/users/{id}"))?
     if !r.ok() {
         return Err("the server answered {r.status}")
     }
-    doc = Json.parse(r.text)?
+    doc = json.Json.parse(r.text)?
     if name = doc.get("name")?.as_text() {
         return Ok(name)
     }

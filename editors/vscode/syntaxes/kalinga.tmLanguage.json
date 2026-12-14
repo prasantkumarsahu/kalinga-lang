@@ -155,7 +155,7 @@
         },
         {
           "comment": "fields and values: `name: type` at the start of a line, optionally after `private`, `private(set)` or `static`, and `var`",
-          "match": "^\\s*(?:(private(?:\\(set\\))?|static)\\s+)?(?:(var)\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?=:)",
+          "match": "^\\s*(?:(public|private(?:\\(set\\))?|static)\\s+)?(?:(var)\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?=:)",
           "captures": {
             "1": {
               "name": "storage.modifier.kalinga"
@@ -197,7 +197,7 @@
         },
         {
           "name": "storage.modifier.kalinga",
-          "match": "\\b(override|private|static|abstract|async)\\b|\\bmut(?=\\s+fn\\b)|\\btest(?=\\s+fn\\b)|\\bop(?=\\s*[-+*/%]\\s*\\()|\\b(rust|crate)(?=\\s+\\\")|\\btype(?=\\s+[A-Z])"
+          "match": "\\b(override|public|private|static|abstract|async)\\b|\\bmut(?=\\s+fn\\b)|\\btest(?=\\s+fn\\b)|\\bop(?=\\s*[-+*/%]\\s*\\()|\\b(rust|crate)(?=\\s+\\\")|\\btype(?=\\s+[A-Z])"
         },
         {
           "name": "keyword.operator.type.kalinga",

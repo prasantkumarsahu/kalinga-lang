@@ -67,10 +67,10 @@ jobs:
             exit 1
           fi
           "${run[@]}" "$dir/utkal" --version
-          out=$("${run[@]}" "$dir/kalinga" run examples/hello.kl)
+          out=$("${run[@]}" "$dir/kalinga" run examples/hello/main.kl)
           echo "$out"
           if [[ "$(echo "$out" | head -n 1 | tr -d '\r')" != "Hello, Kalinga!" ]]; then
-            echo "::error::examples/hello.kl did not print \"Hello, Kalinga!\" first"
+            echo "::error::examples/hello/main.kl did not print \"Hello, Kalinga!\" first"
             exit 1
           fi
       - name: Package

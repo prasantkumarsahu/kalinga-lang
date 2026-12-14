@@ -45,6 +45,11 @@ impl World {
         self.docs.values_mut().for_each(|d| d.current = None);
     }
 
+    pub fn invalidate(&mut self) {
+        self.docs.values_mut().for_each(|doc| doc.current = None);
+        self.last_good.clear();
+    }
+
     pub fn uris(&self) -> Vec<Url> {
         self.docs.keys().cloned().collect()
     }
@@ -102,8 +107,15 @@ impl World {
         let open: HashMap<PathBuf, String> = self
             .docs
             .iter()
-            .filter(|(u, _)| *u != uri)
-            .filter_map(|(u, d)| Some((std::fs::canonicalize(u.to_file_path().ok()?).ok()?, d.text.clone())))
+            .filter_map(|(u, d)| {
+                Some((
+                    {
+                        let p = u.to_file_path().ok()?;
+                        std::fs::canonicalize(&p).unwrap_or(p)
+                    },
+                    d.text.clone(),
+                ))
+            })
             .collect();
         Snapshot::new(kalinga_driver::analyze(&file_name(uri), text, &open))
     }

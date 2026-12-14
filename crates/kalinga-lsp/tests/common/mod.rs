@@ -55,7 +55,7 @@ pub fn complete_in(dir: &std::path::Path, src: &str) -> Vec<CompletionItem> {
 /// Completion items at `|` when the editor asked because `trigger` was typed.
 pub fn complete_triggered(src: &str, trigger: &str) -> Vec<CompletionItem> {
     let (text, pos) = marked(src);
-    let (mut world, uri) = open(&std::env::temp_dir(), &text);
+    let (mut world, uri) = open(&std::env::temp_dir().join("kalinga-isolated-lsp"), &text);
     let params = CompletionParams {
         text_document_position: at(&uri, pos),
         work_done_progress_params: WorkDoneProgressParams::default(),
@@ -72,7 +72,7 @@ pub fn complete_triggered(src: &str, trigger: &str) -> Vec<CompletionItem> {
 }
 
 pub fn complete(src: &str) -> Vec<CompletionItem> {
-    complete_in(&std::env::temp_dir(), src)
+    complete_in(&std::env::temp_dir().join("kalinga-isolated-lsp"), src)
 }
 
 /// The labels, sorted.
@@ -109,7 +109,7 @@ pub fn signature_in(dir: &std::path::Path, src: &str) -> Option<(String, u32)> {
 }
 
 pub fn signature(src: &str) -> Option<(String, u32)> {
-    signature_in(&std::env::temp_dir(), src)
+    signature_in(&std::env::temp_dir().join("kalinga-isolated-lsp"), src)
 }
 
 /// Hover text at the `nth` occurrence of `word` (on its second character), and the
@@ -136,5 +136,5 @@ pub fn hover_in(dir: &std::path::Path, src: &str, word: &str, nth: usize) -> Opt
 }
 
 pub fn hover(src: &str, word: &str, nth: usize) -> Option<(String, u32)> {
-    hover_in(&std::env::temp_dir(), src, word, nth)
+    hover_in(&std::env::temp_dir().join("kalinga-isolated-lsp"), src, word, nth)
 }

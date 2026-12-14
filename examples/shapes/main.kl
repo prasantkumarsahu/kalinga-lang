@@ -1,5 +1,4 @@
 // Modules, abstract classes, enums, match, static methods and downcasting.
-import "geometry.kl"
 
 fn main() {
     shapes: [Shape] = [Circle(1.0), Rect(2.0, 3.0), Rect.square(4.0)]

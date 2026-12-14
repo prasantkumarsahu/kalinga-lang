@@ -6,13 +6,18 @@ description: Read, write, fix, explain and review code in Kalinga, the object-or
 # Kalinga
 
 Kalinga (version 0.8) is a small, statically typed, object-oriented language that compiles
-to native code through Rust, or to JavaScript for web pages (`std/web`). Programs are `.kl`
+to native code through Rust, or to JavaScript for web pages (`std.web`). Programs are `.kl`
 files with a `fn main()`. It has classes
 with inheritance and interfaces, generics with bounds, enums with `match`, value-type
 structs with operators, optionals instead of null, `Result` and `?` instead of exceptions,
 lambdas, tuples, threads, async, and a standard library (`Math`, `Random`, `Time`,
-`std/fs`, `std/json`, `std/http`, `std/reactive`, `std/web`, `std/math2d`, `std/game`). Memory is managed by reference
+`std.fs`, `std.json`, `std.http`, `std.reactive`, `std.web`, `std.math2d`, `std.game`). Memory is managed by reference
 counting; there is no garbage collector.
+
+For the upcoming 0.9 module system, put one module in each directory. Siblings
+share declarations automatically. Import other directories by package name, for
+example `import my_app.users as u`, then `u.User`. Use `public` for exports.
+Import `std.json` in each file that uses `json.Json`. Quoted paths are obsolete.
 
 It borrows syntax from Swift, Kotlin and Rust, but it is its own language. Most mistakes come
 from writing what one of those would accept, so check unfamiliar constructs against this
@@ -41,15 +46,15 @@ kalinga run main.kl
   on code you write.
 - Projects have a `utkal.toml` and `src/main.kl` (or `src/lib.kl`): use `utkal check`,
   `utkal run`, `utkal test`, `utkal fmt`.
-- Web code: a file that imports `std/web`, or a project with `target = "web"` in
+- Web code: a file that imports `std.web`, or a project with `target = "web"` in
   `utkal.toml`, builds for the web without a flag. `kalinga build file.kl` (or `utkal
   build`) writes `dist/` with `index.html`, `app.js` and the styles; `kalinga run` runs it
   under Node.js on a stand-in page; `kalinga serve file.kl` / `utkal serve` serve it at
   `http://localhost:8080` with live reload. A web build rejects threads, channels,
-  `Shared`, `par_map`, `input()`, `std/fs`, `std/game` and Rust interop; JavaScript goes in
-  `extern fn name(x: str) -> str = js { return x; }`. `std/web` uses enums for fixed names:
+  `Shared`, `par_map`, `input()`, `std.fs`, `std.game` and Rust interop; JavaScript goes in
+  `extern fn name(x: str) -> str = js { return x; }`. `std.web` uses enums for fixed names:
   `el.on(EventKind.Click, fn(e: Event) { ... })`, `Document.create(Tag.Div)`, never strings.
-  See "Web pages: std/web" in `references/standard-library.md`.
+  See "Web pages: std.web" in `references/standard-library.md`.
 - Exit codes: 0 success, 1 compile error, 101 runtime error.
 - If the compiler is not available, be extra careful with the rules below, and say the code
   was not compiled.
@@ -362,10 +367,10 @@ Read these when the task needs more than the rules above:
   Read it before using a construct you have not seen above, and when a compiler error
   surprises you.
 - `references/standard-library.md`: `Math`, `Random`, `Time`, threads (`Thread`,
-  `Channel`, `Shared`), async, files (`std/fs`), JSON (`std/json`), HTTP
-  (`std/http`), 2D math (`std/math2d`), reactive values
-  (`std/reactive`), web pages (`std/web`, web builds, `js { }` externs), tests (`test fn`),
+  `Channel`, `Shared`), async, files (`std.fs`), JSON (`std.json`), HTTP
+  (`std.http`), 2D math (`std.math2d`), reactive values
+  (`std.reactive`), web pages (`std.web`, web builds, `js { }` externs), tests (`test fn`),
   modules and packages, and Rust interop.
 - `references/examples.md`: complete idiomatic programs (inheritance, structs with
-  operators, interfaces with generics, threads and channels, `std/reactive`) to copy
+  operators, interfaces with generics, threads and channels, `std.reactive`) to copy
   patterns from.

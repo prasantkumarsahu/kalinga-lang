@@ -1,4 +1,4 @@
-// Reactive values. Use with `import "std/reactive"`.
+// Reactive values. Use with `import std.reactive`.
 //
 // A `Signal` holds a value. A `Computed` is worked out from signals (and other computed
 // values) and an `Effect` runs code; both see which values they read, and when one of
@@ -157,7 +157,7 @@ class ReactiveGraph {
 }
 
 /// Where a signal keeps its value.
-class SignalCell<T> {
+public class SignalCell<T> {
     var value: T
 
     init(value: T) {
@@ -167,7 +167,7 @@ class SignalCell<T> {
 
 /// A value that others can depend on: `count = signal(0)`. Copies of it are the same
 /// signal.
-struct Signal<T> {
+public struct Signal<T> {
     cell: SignalCell<T>
     id: int
 
@@ -196,19 +196,19 @@ struct Signal<T> {
 }
 
 /// A new signal holding `value`.
-fn signal<T>(value: T) -> Signal<T> {
+public fn signal<T>(value: T) -> Signal<T> {
     return Signal(SignalCell(value), ReactiveGraph.add(false))
 }
 
 /// Where a computed value keeps its function and its last value.
-class ComputedCell<T> {
+public class ComputedCell<T> {
     // The function, in an array: a field of type `fn() -> T` would need a default.
     var f: [fn() -> T] = []
     var value: T
 }
 
 /// A value worked out from others: `total = computed(fn() => a.get() + b.get())`.
-struct Computed<T> {
+public struct Computed<T> {
     cell: ComputedCell<T>
     id: int
 
@@ -228,14 +228,14 @@ struct Computed<T> {
 }
 
 /// A new computed value worked out by `f`.
-fn computed<T>(f: fn() -> T) -> Computed<T> {
+public fn computed<T>(f: fn() -> T) -> Computed<T> {
     cell = ComputedCell<T>()
     cell.f.push(f)
     return Computed(cell, ReactiveGraph.add(false))
 }
 
 /// Code that runs whenever a value it read changes.
-struct Effect {
+public struct Effect {
     id: int
 
     /// Stops the effect for good.
@@ -246,7 +246,7 @@ struct Effect {
 
 /// Runs `run` now, and again whenever a value it read changes:
 /// `effect(fn() { println("count is {count.get()}") })`.
-fn effect(run: fn()) -> Effect {
+public fn effect(run: fn()) -> Effect {
     id = ReactiveGraph.add(true)
     ReactiveGraph.nodes[id].run = run
     ReactiveGraph.run_effect(id)
@@ -254,7 +254,7 @@ fn effect(run: fn()) -> Effect {
 }
 
 /// Owns the signals, computed values and effects made inside `run`; `dispose` frees them all.
-struct Scope {
+public struct Scope {
     id: int
 
     /// Runs `f`; the reactive values it makes belong to this scope.
@@ -277,13 +277,13 @@ struct Scope {
 }
 
 /// A new scope.
-fn scope() -> Scope {
+public fn scope() -> Scope {
     ReactiveGraph.next_scope += 1
     return Scope(ReactiveGraph.next_scope - 1)
 }
 
 /// Runs `f`, holding back effects until it ends; each then runs once.
-fn batch(f: fn()) {
+public fn batch(f: fn()) {
     ReactiveGraph.batch_depth += 1
     f()
     ReactiveGraph.batch_depth -= 1

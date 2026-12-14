@@ -5,12 +5,12 @@
 - [Math, Random, Time](#math-random-time)
 - [Threads: Thread, Channel, Shared](#threads-thread-channel-shared)
 - [Async](#async)
-- [Files: std/fs](#files-stdfs)
-- [JSON: std/json](#json-stdjson)
-- [HTTP: std/http](#http-stdhttp)
-- [2D math: std/math2d](#2d-math-stdmath2d)
-- [Reactive values: std/reactive](#reactive-values-stdreactive)
-- [Web pages: std/web](#web-pages-stdweb)
+- [Files: std.fs](#files-stdfs)
+- [JSON: std.json](#json-stdjson)
+- [HTTP: std.http](#http-stdhttp)
+- [2D math: std.math2d](#2d-math-stdmath2d)
+- [Reactive values: std.reactive](#reactive-values-stdreactive)
+- [Web pages: std.web](#web-pages-stdweb)
 - [Tests](#tests)
 - [Modules and packages](#modules-and-packages)
 - [Rust interop](#rust-interop)
@@ -135,9 +135,9 @@ one [a, b]
   background (`await` it later), `Async.run(job)` runs one from non-async code.
 - Methods can be `async` too, in classes, structs and interfaces.
 
-## Files: std/fs
+## Files: std.fs
 
-`import "std/fs"`. Everything that can fail returns a `Result` with a readable error.
+`import std.fs`. Everything that can fail returns a `Result` with a readable error.
 
 | Function | Returns |
 |---|---|
@@ -151,11 +151,11 @@ one [a, b]
 | `Path.join(a, b)`, `Path.name(p)`, `Path.parent(p)`, `Path.extension(p)` | `str` |
 
 ```kalinga
-import "std/fs"
+import std.fs
 
 fn save(path: str, lines: [str]) -> Result<int, str> {
-    File.write(path, lines.join("\n"))?
-    back = File.read_lines(path)?
+    fs.File.write(path, lines.join("\n"))?
+    back = fs.File.read_lines(path)?
     return Ok(len(back))
 }
 
@@ -167,9 +167,9 @@ fn main() {
 }
 ```
 
-## JSON: std/json
+## JSON: std.json
 
-`import "std/json"`. Native and web.
+`import std.json`. Native and web.
 
 - `Json.parse(text)` is `Result<Json, str>`; the error gives the line and column.
 - `get(key)` / `at(index)` give `Json?`; `as_text()`, `as_int()`, `as_float()`,
@@ -180,12 +180,12 @@ fn main() {
 - Text with JSON in it doubles its braces: `"{{\"a\": 1}}"`.
 
 ```kalinga
-import "std/json"
+import std.json
 
 fn main() {
-    doc = Json.parse("{{\"user\": {{\"name\": \"Asha\"}}, \"n\": [1, 2]}}").unwrap()
+    doc = json.Json.parse("{{\"user\": {{\"name\": \"Asha\"}}, \"n\": [1, 2]}}").unwrap()
     println(doc.get("user")?.get("name")?.as_text(), doc.get("n")?.at(5)?.as_int())
-    println(Json.from_object({"ok": Json.from_bool(true)}))
+    println(json.Json.from_object({"ok": json.Json.from_bool(true)}))
 }
 ```
 
@@ -194,55 +194,55 @@ Asha none
 {"ok":true}
 ```
 
-## HTTP: std/http
+## HTTP: std.http
 
-`import "std/http"`. Native and web (`std/web` includes it). `Http.get(url)`,
+`import std.http`. Native and web (`import it explicitly). `Http.get(url)`,
 `Http.post(url, body)` and `Http.send(Method.Put, url, body, headers)` are `async` and give
 `Result<Response, str>`; `Err` is a network failure only. `Response` has `status`, `text`,
 `headers` (`{str: str}`, lowercase names), `ok()` and `header(name)` (`str?`).
 
 ```kalinga
-import "std/http"
+import std.http
 
 async fn load(url: str) -> Result<str, str> {
-    r = (await Http.get(url))?
+    r = (await http.Http.get(url))?
     return if r.ok() { Ok(r.text) } else { Err("status {r.status}") }
 }
 ```
 
-## 2D math: std/math2d
+## 2D math: std.math2d
 
-`import "std/math2d"` gives two structs (values, copied on assignment):
+`import std.math2d` gives two structs (values, copied on assignment):
 
 - `Vec2(x, y)`: `+`, `-`, `* k`, `/ k`, unary `-`; `length()`, `dot(o)`, `distance(o)`,
   `normalized()`, `angle()`, `lerp(to, t)`; `Vec2.zero()`, `Vec2.from_angle(radians, length)`.
 - `Rect(x, y, w, h)`: `center()`, `contains(p)`, `overlaps(o)`, `moved(by)`.
 
-`std/game` (windows, drawing, input, images, sound) builds on it; see the Kalinga docs
+`std.game` (windows, drawing, input, images, sound) builds on it; see the Kalinga docs
 chapter "Making a Game" before using it.
 
-## Reactive values: std/reactive
+## Reactive values: std.reactive
 
-`import "std/reactive"`: values that keep each other up to date, with no garbage
+`import std.reactive`: values that keep each other up to date, with no garbage
 collector.
 
 ```kalinga
-import "std/reactive"
+import std.reactive
 
 fn main() {
-    count = signal(1)
-    doubled = computed(fn() => count.get() * 2)
-    effect(fn() {
+    count = reactive.signal(1)
+    doubled = reactive.computed(fn() => count.get() * 2)
+    reactive.effect(fn() {
         println("count is {count.get()}, doubled is {doubled.get()}")
     })
     count.set(5)
-    batch(fn() {
+    reactive.batch(fn() {
         count.set(6)
         count.set(7)
     })
-    page = scope()
+    page = reactive.scope()
     page.run(fn() {
-        effect(fn() {
+        reactive.effect(fn() {
             println("page sees", count.get())
         })
     })
@@ -269,31 +269,31 @@ page sees 7
 - These are small handles (structs): copies are the same signal. Use the functions
   `signal(...)` and `computed(...)`, not `Signal(...)`.
 
-## Web pages: std/web
+## Web pages: std.web
 
-`import "std/web"` needs a web build: `kalinga build --web app.kl` writes
+`import std.web` needs a web build: `kalinga build --web app.kl` writes
 `dist/index.html`, `dist/app.js` and every `.css` file next to `app.kl`;
 `kalinga run --web app.kl` runs it under Node.js on a stand-in page;
 `kalinga serve app.kl` serves it at `http://localhost:8080` and rebuilds on every change.
 `utkal new site --web` makes a web project (`target = "web"` and `styles = ["styles.css"]`
 in `utkal.toml`), where `utkal build/run/test/check` build for the web without `--web`
-and `utkal serve` serves it. `std/web` does not use `std/reactive`; import both to keep
+and `utkal serve` serves it. `std.web` does not use `std.reactive`; import both to keep
 the page up to date.
 
 ```kalinga
-import "std/reactive"
-import "std/web"
+import std.reactive
+import std.web
 
 fn main() {
-    app = Document.app()
-    count = signal(0)
-    shown = app.append(Document.create(Tag.P))
-    effect(fn() {
+    app = web.Document.app()
+    count = reactive.signal(0)
+    shown = app.append(web.Document.create(web.Tag.P))
+    reactive.effect(fn() {
         shown.set_text("Clicked {count.get()} times")
     })
-    plus = app.append(Document.create(Tag.Button))
+    plus = app.append(web.Document.create(web.Tag.Button))
     plus.set_text("+1")
-    plus.on(EventKind.Click, fn(e: Event) { count.update(fn(n) => n + 1) })
+    plus.on(web.EventKind.Click, fn(e: web.Event) { count.update(fn(n) => n + 1) })
 }
 ```
 
@@ -321,7 +321,7 @@ fn main() {
 - `Storage.get/set/remove`, `Location.path/query/hash/href`, `History.push/replace/
   on_change`, `Window.width/height/on_resize/on_key`.
 - CSS in a string doubles its braces: `".note {{ color: red; }}"`.
-- Web builds have no threads, `Channel`, `Shared`, `input()`, `std/fs`, `std/game`,
+- Web builds have no threads, `Channel`, `Shared`, `input()`, `std.fs`, `std.game`,
   `use rust` or `rust { }` bodies; write `extern fn f(x: int) -> int = js { return x; }`
   instead.
 
@@ -348,14 +348,11 @@ test fn keeps_values_in_range() {
 
 ## Modules and packages
 
-- `import "shapes.kl"` brings in another file (relative to this one); everything it
-  declares is visible. `import "std/fs"` for a standard module.
-- A project made with `utkal new app` has `utkal.toml`, `src/main.kl` and `tests/`.
-  `utkal add mathx --git <url> --tag v1.0` or `--path ../mathx` adds a package, used as
-  `import "mathx"`; `import "mathx" as m` then `m.Vec2`. `utkal add fastrand --rust 2`
-  adds a Rust crate.
-- `utkal.toml` has `kalinga = "0.8"`: the language version the code is written for;
-  `utkal fix` / `kalinga fix` update older code.
+One directory is one module. A project named `my-app` imports `src/users/`
+with `import my_app.users` or `import my_app.users as u`. Use `users.User`
+or `u.User`. Sibling files share declarations automatically. Mark exports
+`public`. Imports are file-scoped and require a qualifier. Cycles are errors.
+Dependencies follow the same rules. Never use quoted import paths.
 
 ## Rust interop
 

@@ -1,0 +1,8 @@
+import shop.users
+import shop.admin.users as admin
+
+fn main() {
+    customer: users.User = users.create(" Asha ")
+    owner = admin.User("Ravi")
+    println(customer.name, owner.name)
+}

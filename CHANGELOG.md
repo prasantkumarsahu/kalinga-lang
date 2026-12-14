@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Breaking changes
+- A source directory now forms a module. Use dotted imports such as
+  `import std.json` and `import shop.users as u`. Siblings share declarations,
+  and outside callers see only `public` exports. Run `kalinga fix` and review
+  [the module migration guide](docs/17-modules.md#migrating).
+
 ### Standard library
 - **`std/json`**: reads and writes JSON, natively and on the web.
   `doc.get("user")?.get("name")?.as_text()`, with errors that say the line and
@@ -71,7 +77,7 @@ The language and the tools are unchanged from 0.7.1.
   Kalinga (`site/`), and its search box and Copy buttons are Kalinga compiled for the web
   (`site/script`). `.github/workflows/site.yml` publishes it to GitHub Pages; a broken
   link in the docs stops the build.
-- New example [`examples/web/todo.kl`](examples/web/todo.kl): a to-do list with
+- New example [`examples/web/todo/main.kl`](examples/web/todo/main.kl): a to-do list with
   `std/web` and `std/reactive`.
 - VS Code extension 0.7.6: links to the website.
 
@@ -106,7 +112,7 @@ The language and the tools are unchanged from 0.7.1.
   `MouseButton`, `InputType` and `Method` (`el.on(EventKind.Click, ...)`,
   `Document.create(Tag.Div)`, `Document.input(InputType.Email)`), each with `Other(...)`
   where the browser allows any name.
-- Example: [examples/web/counter.kl](examples/web/counter.kl).
+- Example: [examples/web/counter/main.kl](examples/web/counter/main.kl).
 
 ### utkal
 - `utkal.toml` takes `target = "web"` and `styles = ["styles.css"]`. `utkal new --web`

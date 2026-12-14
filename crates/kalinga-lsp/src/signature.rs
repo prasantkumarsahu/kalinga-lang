@@ -112,6 +112,9 @@ fn member_signature(
     let good = world.stable_snapshot(uri, text::line_index(text, offset))?;
     if let Some(unit) = good.analysis.units.file_aliases.first().and_then(|a| a.get(recv)).cloned() {
         let m = good.model()?;
+        if !good.analysis.units.exports.get(&unit)?.contains(&call.name) {
+            return None;
+        }
         let (fname, sig) = m.functions.iter().find(|(n, _)| {
             n.split("__").next() == Some(call.name.as_str())
                 && unit_of_function(&good, n).as_deref() == Some(unit.as_str())

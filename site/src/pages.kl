@@ -1,10 +1,6 @@
 // The HTML around every page: the top bar, the chapter sidebar of the book, the
 // "on this page" list and the footer.
 
-import "links.kl"
-import "markdown.kl"
-import "text.kl"
-
 /// A chapter of the book: `docs/09-classes.md`, titled `9. Classes`.
 struct Chapter {
     path: str

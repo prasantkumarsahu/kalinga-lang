@@ -1,13 +1,13 @@
-// HTTP requests, in native programs and in the browser. Use with `import "std/http"`.
+// HTTP requests, in native programs and in the browser. Use with `import std.http`.
 //
 // In a browser these are `fetch`. A native program uses the `ureq` crate, so its first
-// build downloads and compiles that (as `std/game` does with its own).
+// build downloads and compiles that (as `std.game` does with its own).
 
 use crate "ureq" = "3"
 use rust "http_glue.rs"
 
 /// An HTTP method, for `Http.send`.
-enum Method {
+public enum Method {
     Get
     Post
     Put
@@ -18,7 +18,7 @@ enum Method {
 }
 
 /// The answer to an HTTP request.
-struct Response {
+public struct Response {
     /// `200`, `404`, ...
     status: int
     /// The body as text.
@@ -39,7 +39,7 @@ struct Response {
 
 /// HTTP requests. The error of the `Result` is a network failure; a response with any
 /// status, including 404, is `Ok`.
-class Http {
+public class Http {
     /// `GET url`.
     static async fn get(url: str) -> Result<Response, str> {
         return await Http.send(Method.Get, url, "", {})

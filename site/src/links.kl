@@ -2,9 +2,7 @@
 // `../examples/pong`). On the site they point at the chapter pages, and everything else
 // in the repository points at GitHub. A link to a chapter or heading that does not exist
 // stops the build.
-
-import "std/fs"
-import "text.kl"
+import std.fs
 
 GITHUB: str = "https://github.com/prasantkumarsahu/kalinga-lang"
 
@@ -102,10 +100,10 @@ class Links {
             self.wanted.push(Wanted(full, anchor, self.current, url))
             return page_url(full) + tail
         }
-        if Dir.exists(self.on_disk(full)) {
+        if fs.Dir.exists(self.on_disk(full)) {
             return GITHUB + "/tree/main/" + full + tail
         }
-        if !File.exists(self.on_disk(full)) {
+        if !fs.File.exists(self.on_disk(full)) {
             self.errors.push("{self.current}: the link `{url}` points at {full}, which does not exist")
         }
         return GITHUB + "/blob/main/" + full + tail

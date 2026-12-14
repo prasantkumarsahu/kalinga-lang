@@ -3,10 +3,6 @@
 // code, bold, italics, links and `<https://...>` links. It is not a general Markdown
 // renderer: what the docs do not use is not here.
 
-import "highlight.kl"
-import "links.kl"
-import "text.kl"
-
 struct Heading {
     level: int
     text: str
