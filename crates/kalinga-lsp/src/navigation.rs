@@ -55,14 +55,14 @@ pub fn references(world: &mut World, p: ReferenceParams) -> Option<Vec<Location>
         }
         for doc in world.uris() {
             if let Ok(path) = doc.to_file_path()
-                && path.starts_with(&project)
+                && kalinga_driver::canonical(&path).starts_with(&project)
                 && let Some(parent) = path.parent()
             {
-                roots.insert(parent.to_path_buf(), path);
+                roots.insert(kalinga_driver::canonical(parent), path);
             }
         }
         for path in roots.into_values() {
-            if path.parent() == file.parent() {
+            if kalinga_driver::canonical(&path).parent() == kalinga_driver::canonical(&file).parent() {
                 continue;
             }
             let Ok(root) = Url::from_file_path(&path) else { continue };

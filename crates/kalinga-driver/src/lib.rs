@@ -529,8 +529,19 @@ fn reaches(
     false
 }
 
-fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+/// Use the same file identity for saved files and new editor buffers under symlinked directories.
+pub fn canonical(path: &Path) -> PathBuf {
+    let resolved = std::fs::canonicalize(path)
+        .ok()
+        .or_else(|| Some(std::fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?)))
+        .unwrap_or_else(|| path.to_path_buf());
+    #[cfg(windows)]
+    if let Some(drive) =
+        resolved.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|s| s.as_bytes().get(1) == Some(&b':'))
+    {
+        return drive.into();
+    }
+    resolved
 }
 
 /// What a compilation is for.

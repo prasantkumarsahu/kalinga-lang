@@ -1,7 +1,6 @@
 //! The documents open in the editor and their analyses.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use kalinga_syntax::error::Severity;
@@ -104,20 +103,22 @@ impl World {
 
     /// Analyses `text` as the document `uri` (which may be edited, for completion).
     pub fn analyze(&self, uri: &Url, text: &str) -> Snapshot {
-        let open: HashMap<PathBuf, String> = self
-            .docs
-            .iter()
-            .filter_map(|(u, d)| {
-                Some((
-                    {
-                        let p = u.to_file_path().ok()?;
-                        std::fs::canonicalize(&p).unwrap_or(p)
-                    },
-                    d.text.clone(),
-                ))
-            })
-            .collect();
-        Snapshot::new(kalinga_driver::analyze(&file_name(uri), text, &open))
+        let mut open = HashMap::new();
+        let mut originals = HashMap::new();
+        for (url, doc) in &self.docs {
+            let Ok(path) = url.to_file_path() else { continue };
+            let key = kalinga_driver::canonical(&path);
+            originals.insert(key.clone(), path);
+            open.insert(key, doc.text.clone());
+        }
+        let mut analysis = kalinga_driver::analyze(&file_name(uri), text, &open);
+        // Navigation should return the editor's original URI, even under a symlink.
+        for path in analysis.paths.iter_mut().flatten() {
+            if let Some(original) = originals.get(path) {
+                path.clone_from(original);
+            }
+        }
+        Snapshot::new(analysis)
     }
 
     /// The problems to show in the document. Problems in an imported file are shown on
