@@ -162,7 +162,7 @@ fn main() {
         }
     };
 
-    // A file in a web project, or one that imports `std/web`, builds for the web without
+    // A file in a web project, or one that imports `std.web`, builds for the web without
     // `--web`.
     if matches!(cmd, "run" | "test" | "build" | "emit") && driver::detect_backend(&file) == Some(driver::Backend::Web) {
         web = true;

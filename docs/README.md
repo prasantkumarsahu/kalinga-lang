@@ -49,17 +49,17 @@ Read these in order the first time. Each chapter builds on the previous one.
 | 12 | [Lambdas](12-lambdas.md) | Function values, captures, `map`/`filter`/`sort_by` |
 | 13 | [Generics](13-generics.md) | `fn first<T>`, `class Stack<T>` |
 | 14 | [Structs and Operators](14-structs-and-operators.md) | Value types, `mut fn`, `op +` — fast game math |
-| 15 | [Standard Library](15-standard-library.md) | `Math`, `Random`, `Time`, files with `std/fs`, JSON with `std/json`, requests with `std/http` |
+| 15 | [Standard Library](15-standard-library.md) | `Math`, `Random`, `Time`, files with `std.fs`, JSON with `std.json`, requests with `std.http` |
 | 16 | [Error Handling](16-error-handling.md) | `Result<T, E>`, `Ok` / `Err`, `?` |
 | 17 | [Modules](17-modules.md) | Splitting a program across files with `import` |
 | 18 | [Packages with utkal](18-packages.md) | Projects, git and path packages, `import ... as`, `utkal.lock` |
 | 19 | [Rust Interop](19-rust-interop.md) | `use rust`, `use crate`, `extern fn`, inline `rust { }` bodies |
 | 20 | [Threads](20-threads.md) | `Thread.spawn`, `Channel`, `Shared`, `par_map` |
 | 21 | [Async](21-async.md) | `async fn`, `await`, `Async.all`, timers |
-| 22 | [Making a Game](22-making-a-game.md) | `std/game`: window, drawing, input, images, sounds |
+| 22 | [Making a Game](22-making-a-game.md) | `std.game`: window, drawing, input, images, sounds |
 | 23 | [Safety and Errors](23-safety-and-errors.md) | Compile errors, runtime errors and what Kalinga guarantees |
-| 28 | [Reactive Values](28-reactive.md) | `std/reactive`: signals, computed values, effects, scopes |
-| 29 | [Web](29-web.md) | `kalinga build --web`, `std/web`: elements, events, timers, HTTP, styles |
+| 28 | [Reactive Values](28-reactive.md) | `std.reactive`: signals, computed values, effects, scopes |
+| 29 | [Web](29-web.md) | `kalinga build --web`, `std.web`: elements, events, timers, HTTP, styles |
 
 ## Reference
 
@@ -77,5 +77,5 @@ Read these in order the first time. Each chapter builds on the previous one.
 - Blocks marked `kalinga error` must be rejected by the compiler; the test suite checks that too.
 - Blocks marked `text` show program output or compiler messages.
 - Examples that need other files or downloads (`import`, `use rust`, `use crate`, packages,
-  `std/game`, `std/reactive`, `std/web`, `std/http`) are checked by the test suite's import, interop, package, game
+  `std.game`, `std.reactive`, `std.web`, `std.http`) are checked by the test suite's import, interop, package, game
   and UI tests instead.

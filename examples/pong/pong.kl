@@ -1,19 +1,19 @@
 // Pong: you (W / S keys) against the computer. First to 5 points wins.
-import "std/game"
-import "logic.kl"
+import std.game
+import std.math2d
 
-class Pong : Game {
+class Pong : game.Game {
     width: float = 800.0
     height: float = 600.0
-    var player: Rect = Rect(30.0, 250.0, 14.0, 100.0)
-    var cpu: Rect = Rect(756.0, 250.0, 14.0, 100.0)
+    var player: math2d.Rect = math2d.Rect(30.0, 250.0, 14.0, 100.0)
+    var cpu: math2d.Rect = math2d.Rect(756.0, 250.0, 14.0, 100.0)
     var ball: Ball = serve(800.0, 600.0, true)
     var player_score: int
     var cpu_score: int
     var waiting: bool = true
     var winner: str = ""
 
-    override fn update(input: Input, dt: float) {
+    override fn update(input: game.Input, dt: float) {
         if input.key_pressed("escape") {
             input.quit()
         }
@@ -73,29 +73,29 @@ class Pong : Game {
         }
     }
 
-    override fn draw(screen: Screen) {
-        screen.clear(Color.rgb(15, 20, 35))
+    override fn draw(screen: game.Screen) {
+        screen.clear(game.Color.rgb(15, 20, 35))
         // Centre line
         var y = 10.0
         while y < self.height {
-            screen.rect(Rect(self.width / 2.0 - 2.0, y, 4.0, 20.0), Color.DARK_GRAY)
+            screen.rect(math2d.Rect(self.width / 2.0 - 2.0, y, 4.0, 20.0), game.Color.DARK_GRAY)
             y += 40.0
         }
-        screen.rect(self.player, Color.SKY)
-        screen.rect(self.cpu, Color.ORANGE)
-        screen.circle(self.ball.pos, self.ball.radius, Color.WHITE)
+        screen.rect(self.player, game.Color.SKY)
+        screen.rect(self.cpu, game.Color.ORANGE)
+        screen.circle(self.ball.pos, self.ball.radius, game.Color.WHITE)
 
-        self.centered(screen, "{self.player_score}   {self.cpu_score}", 70.0, 64.0, Color.WHITE)
+        self.centered(screen, "{self.player_score}   {self.cpu_score}", 70.0, 64.0, game.Color.WHITE)
         if self.winner != "" {
-            self.centered(screen, self.winner, 260.0, 48.0, Color.YELLOW)
-            self.centered(screen, "space: play again   escape: quit", 320.0, 24.0, Color.GRAY)
+            self.centered(screen, self.winner, 260.0, 48.0, game.Color.YELLOW)
+            self.centered(screen, "space: play again   escape: quit", 320.0, 24.0, game.Color.GRAY)
         } else if self.waiting {
-            self.centered(screen, "W / S to move   space to serve", 320.0, 24.0, Color.GRAY)
+            self.centered(screen, "W / S to move   space to serve", 320.0, 24.0, game.Color.GRAY)
         }
     }
 
-    private fn centered(screen: Screen, text: str, y: float, size: float, c: Color) {
+    private fn centered(screen: game.Screen, text: str, y: float, size: float, c: game.Color) {
         w = screen.text_width(text, size)
-        screen.text(text, Vec2((self.width - w) / 2.0, y), size, c)
+        screen.text(text, math2d.Vec2((self.width - w) / 2.0, y), size, c)
     }
 }

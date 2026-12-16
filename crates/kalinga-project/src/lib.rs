@@ -119,6 +119,9 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
     let doc: toml::Table = text.parse().map_err(|e: toml::de::Error| bad(e.message()))?;
     let package = doc.get("package").and_then(|p| p.as_table()).ok_or_else(|| bad("missing a [package] section"))?;
     let name = package.get("name").and_then(|n| n.as_str()).ok_or_else(|| bad("[package] needs a `name`"))?.to_string();
+    if name == "std" {
+        return Err(bad("`std` is reserved for the standard library"));
+    }
     if !valid_package_name(&name) {
         return Err(bad(format!(
             "`{}` is not a valid package name (use letters, digits, `-` and `_`, starting with a letter)",
@@ -191,6 +194,17 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
         }
     }
 
+    let mut roots = std::collections::HashSet::from([unit_name(&name)]);
+    for dep in &deps {
+        if !roots.insert(unit_name(&dep.name)) {
+            return Err(bad(format!("ambiguous module root `{}` after hyphen normalization", unit_name(&dep.name))));
+        }
+    }
+    let rust_deps = rust_dependencies(&doc)?;
+    Ok(Manifest { name, version, kalinga, target, styles, deps, rust_deps })
+}
+
+fn rust_dependencies(doc: &toml::Table) -> Result<Vec<CrateDep>> {
     let mut rust_deps = vec![];
     if let Some(table) = doc.get("rust-dependencies") {
         let table = table.as_table().ok_or_else(|| bad("[rust-dependencies] must be a table"))?;
@@ -216,11 +230,12 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
             rust_deps.push(CrateDep { name: cname.clone(), version, features, pos: Span::default() });
         }
     }
-    Ok(Manifest { name, version, kalinga, target, styles, deps, rust_deps })
+    Ok(rust_deps)
 }
 
 pub fn valid_package_name(n: &str) -> bool {
-    n.starts_with(|c: char| c.is_ascii_alphabetic())
+    n != "std"
+        && n.starts_with(|c: char| c.is_ascii_alphabetic())
         && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 

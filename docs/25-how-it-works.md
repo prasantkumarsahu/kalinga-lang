@@ -198,12 +198,10 @@ registers a timer, and `await task` on a thread wakes the executor when the thre
 
 ## Packages and names
 
-Every file belongs to a *unit*: the project, a utkal package or a `std/` module. All units
-are compiled into one Rust program, so when two units declare the same top-level name,
-the compiler renames all but one of them (`Vec2__mathx`) before type checking, and
-resolves every use to the right one: a file's own unit first, then the units it imports;
-`alias.Name` names one unit directly. Error messages turn the internal names back into
-`mathx.Vec2`.
+Each directory is one namespace. The driver loads direct sibling files and
+follows dotted imports. The resolver checks exports, then rewrites collisions
+to distinct internal symbols before type checking and code generation. Both
+targets receive the same resolved program. Source spans retain file identity.
 
 ## Objects know themselves
 
@@ -222,7 +220,7 @@ by default and `Some(...)` in `X` and its subclasses.
 - Fields are stored inline in structs, and leaf classes use static dispatch.
 - There is no garbage collector and no interpreter loop.
 
-For example, the naive recursive `fib(35)` from `examples/fib.kl` (about 30 million
+For example, the naive recursive `fib(35)` from `examples/fib/main.kl` (about 30 million
 calls) runs in roughly 0.05 seconds — in the range of C and Rust, and orders of magnitude
 faster than a tree-walking interpreter.
 

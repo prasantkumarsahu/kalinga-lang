@@ -1,133 +1,82 @@
 # 17. Modules
 
-A program can be split across several files with `import`.
+A directory is a module. In a package named `shop`, the root is `src/` and a
+directory such as `src/users/` is `shop.users`. A file can move or be split
+inside that directory without changing any import.
 
-## Importing a file
+## A module with two files
 
-`geometry.kl`:
+`src/users/model.kl`
 
 ```kalinga
-// Shapes and helpers used by main.kl.
-class Square {
-    side: float
-
-    init(side: float) {
-        self.side = side
-    }
-
-    fn area() -> float {
-        return self.side * self.side
-    }
-}
-
-fn describe(s: Square) -> str {
-    return "a square with area {s.area()}"
+public struct User {
+    name: str
 }
 ```
 
-`main.kl`:
+`src/users/service.kl`
 
 ```kalinga
-import "geometry.kl"
+fn clean(name: str) -> str {
+    return name.trim()
+}
+
+public fn create(name: str) -> User {
+    return User(clean(name))
+}
+```
+
+`src/main.kl`
+
+```kalinga
+import shop.users
 
 fn main() {
-    println(describe(Square(3.0)))
+    user: users.User = users.create("  Asha  ")
+    println(user.name)
 }
 ```
 
-```bash
-kalinga run main.kl
-```
+All sibling files can use `clean`, `User` and `create` directly. Only `User` and
+`create` are public. An external call to `users.clean` fails at compile time.
+A public signature must use public types. Existing visibility rules for members
+of classes and structs still apply. Top-level `private` makes the default explicit.
 
-```text
-a square with area 9.0
-```
+## Importing a module
 
-- `import "path"` goes at the top level, usually at the top of the file.
-- A path ending in `.kl` is a file, relative to the file that contains the `import`.
-  Folders work: `import "lib/geometry.kl"`.
-- Everything declared at the top level of an imported file — functions, classes,
-  interfaces, enums — can be used directly.
-- Imported files can import other files.
-
-## How imports are combined
-
-- Each file is loaded **once**, however many files import it. Two files may even import
-  each other.
-- The files of one program share one set of names: two top-level declarations with the
-  same name are an error. (Packages are different: each has its own names, see
-  [18. Packages with utkal](18-packages.md).)
-- `fn main()` must exist exactly once, normally in the file you run.
-- `private` still works per class, not per file.
+- `import shop.users` binds `users` in the importing file. Write
+  `import shop.users as u` to use `u.User` and `u.create` instead.
+- The namespace is local to that file. Imports are never re-exported.
+- A subdirectory is a separate module, including when accessed from its parent.
+  Import it by its full name, for example `import shop.users.auth`.
+- A package named `my-shop` uses `my_shop` as its root. The name `std` is reserved.
+- A standalone program uses its directory name as the root. Keep independent
+  programs in separate folders. For example, run `kalinga run examples/shapes/main.kl`.
+- Import cycles are errors. Move shared declarations into a third module.
+- A reachable module includes all its direct `.kl` files. Two declarations in a
+  module cannot have the same name. Libraries need no entry file.
 
 ## Standard modules
 
-Paths starting with `std/` are modules that come with Kalinga, built into the `kalinga`
-executable:
-
-| Import | Contents |
-|---|---|
-| `import "std/math2d"` | `Vec2` and `Rect` structs with operators and geometry helpers |
-| `import "std/fs"` | reading and writing files, listing folders; see [15. Standard Library](15-standard-library.md#files-and-folders-stdfs) |
-| `import "std/json"` | reading and writing JSON; see [15. Standard Library](15-standard-library.md#json-stdjson) |
-| `import "std/http"` | HTTP requests; see [15. Standard Library](15-standard-library.md#http-stdhttp) |
-| `import "std/game"` | a window, drawing, input, images and sounds (includes `std/math2d`); see [22. Making a Game](22-making-a-game.md) |
-
 ```kalinga
-import "std/math2d"
+import std.json as j
 
 fn main() {
-    a = Vec2(3.0, 4.0)
-    println(a.length(), a + Vec2(1.0, 1.0), Rect(0.0, 0.0, 10.0, 10.0).contains(a))
+    println(j.Json.from_int(42))
 }
 ```
 
-```text
-5.0 Vec2(x: 4.0, y: 5.0) true
-```
+See [Standard Library](15-standard-library.md), [Packages](18-packages.md)
+and [Web](29-web.md). Import each module you use, including `std.http` for
+requests from web pages and `std.math2d` for vectors in games.
 
-An import without `.kl` or `std/` names a package: `import "mathx"`. Packages are added to a
-project with utkal (chapter 18).
+## Migrating
 
-## Errors in imported files
-
-Errors point into the file where they are:
-
-```text
-lib/geometry.kl:12:20: error: expected `float`, found `str`
-12 |     return self.side * "2"
-   |                    ^
-```
-
-A missing file is reported at the `import`:
-
-```text
-main.kl:1:1: error: cannot find `geometri.kl` (looked for geometri.kl)
-```
-
-In VS Code, an error inside an imported file is shown on the matching `import` line of the
-file you are editing, and completion offers the declarations from imported files.
-
-## Organizing a project
-
-A simple layout that works well:
-
-```text
-my-app/
-├── main.kl          imports "models/user.kl" and "util.kl"
-├── util.kl
-└── models/
-    └── user.kl      can import "../util.kl"
-```
-
-Run or build the file with `fn main()`:
-
-```bash
-kalinga build main.kl -o my-app.exe
-```
-
-The result is still one self-contained executable.
+Run `kalinga fix src/` on a clean working tree. Review changes, make the
+declarations intended for callers public, and run `utkal check`. For imports
+that cross directories the tool may ask you to choose module boundaries
+manually. Move independent programs to separate directories first.
 
 ---
 
-Previous: [16. Error Handling](16-error-handling.md) · Next: [18. Packages with utkal](18-packages.md)
+Previous: [16. Error Handling](16-error-handling.md) · Next: [18. Packages](18-packages.md)

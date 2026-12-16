@@ -2,12 +2,10 @@
 // `t` types, `f` called functions, `s` strings, `n` numbers, `c` comments. The colours are
 // in assets/style.css and follow the VS Code theme of the extension.
 
-import "text.kl"
-
 KEYWORDS: [str] = [
     "abstract", "as", "async", "await", "break", "class", "continue", "else", "enum", "extern",
     "false", "fn", "for", "if", "import", "in", "init", "interface", "is", "match", "mut",
-    "none", "op", "override", "private", "return", "self", "static", "struct", "super",
+    "none", "op", "override", "private", "public", "return", "self", "static", "struct", "super",
     "test", "true", "use", "var", "while", "js", "rust", "crate",
 ]
 

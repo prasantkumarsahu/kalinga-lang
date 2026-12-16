@@ -1,4 +1,4 @@
-//! Kalinga's bundled standard modules (`import "std/..."`). They are compiled into the
+//! Kalinga's bundled standard modules (`import std.name`). They are compiled into the
 //! `kalinga` executable and written to a folder on first use, so the compiler stays a
 //! single file.
 
@@ -8,25 +8,28 @@ use crate::error::{DriverError, Result};
 
 /// (file name inside `std/`, contents)
 const FILES: &[(&str, &str)] = &[
-    ("math2d.kl", include_str!("../std/math2d.kl")),
-    ("game.kl", include_str!("../std/game.kl")),
-    ("game_glue.rs", include_str!("../std/game_glue.rs")),
-    ("fs.kl", include_str!("../std/fs.kl")),
-    ("fs_glue.rs", include_str!("../std/fs_glue.rs")),
-    ("reactive.kl", include_str!("../std/reactive.kl")),
-    ("reactive_glue.rs", include_str!("../std/reactive_glue.rs")),
-    ("http.kl", include_str!("../std/http.kl")),
-    ("http_glue.rs", include_str!("../std/http_glue.rs")),
-    ("json.kl", include_str!("../std/json.kl")),
-    ("web.kl", include_str!("../std/web.kl")),
+    ("math2d/math2d.kl", include_str!("../std/math2d/math2d.kl")),
+    ("game/game.kl", include_str!("../std/game/game.kl")),
+    ("game/game_glue.rs", include_str!("../std/game/game_glue.rs")),
+    ("fs/fs.kl", include_str!("../std/fs/fs.kl")),
+    ("fs/fs_glue.rs", include_str!("../std/fs/fs_glue.rs")),
+    ("reactive/reactive.kl", include_str!("../std/reactive/reactive.kl")),
+    ("reactive/reactive_glue.rs", include_str!("../std/reactive/reactive_glue.rs")),
+    ("http/http.kl", include_str!("../std/http/http.kl")),
+    ("http/http_glue.rs", include_str!("../std/http/http_glue.rs")),
+    ("json/json.kl", include_str!("../std/json/json.kl")),
+    ("web/web.kl", include_str!("../std/web/web.kl")),
 ];
 
 /// The folder holding this compiler version's std files, written if missing or stale.
 pub fn dir() -> Result<PathBuf> {
-    let dir = std::env::temp_dir().join("kalinga-build").join(format!("std-{}", env!("CARGO_PKG_VERSION")));
+    let dir = std::env::temp_dir().join("kalinga-build").join(format!("std-modules-{}", env!("CARGO_PKG_VERSION")));
     std::fs::create_dir_all(&dir).map_err(DriverError::io("create", &dir))?;
     for (name, text) in FILES {
         let path = dir.join(name);
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(DriverError::io("create", folder))?;
+        }
         if std::fs::read_to_string(&path).ok().as_deref() != Some(*text) {
             std::fs::write(&path, text).map_err(DriverError::io("write", &path))?;
         }
@@ -36,10 +39,39 @@ pub fn dir() -> Result<PathBuf> {
 
 /// The bundled modules' names (`"math2d"`, ...).
 pub fn modules() -> Vec<&'static str> {
-    FILES.iter().filter_map(|(n, _)| n.strip_suffix(".kl")).collect()
+    let mut names: Vec<_> = FILES
+        .iter()
+        .filter(|(n, _)| n.ends_with(".kl"))
+        .filter_map(|(n, _)| n.split_once('/').map(|(module, _)| module))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
-/// Is there a bundled module with this name (`"math2d"`)?
 pub fn has(module: &str) -> bool {
-    FILES.iter().any(|(n, _)| n.strip_suffix(".kl") == Some(module))
+    modules().contains(&module)
+}
+
+/// Select embedded sources only, ignoring stale files in the extraction cache.
+pub fn files(module: &str) -> Result<Vec<PathBuf>> {
+    let base = dir()?;
+    Ok(sources(module).map(|(name, _)| base.join(name)).collect())
+}
+
+fn sources(module: &str) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    FILES.iter().filter(move |(n, _)| n.ends_with(".kl") && n.split_once('/').is_some_and(|(m, _)| m == module))
+}
+
+/// The migration reads the same public API as normal compilation.
+pub fn exports(module: &str) -> Option<std::collections::HashSet<String>> {
+    if !has(module) {
+        return None;
+    }
+    let mut names = std::collections::HashSet::new();
+    for (_, source) in sources(module) {
+        let tokens = kalinga_syntax::lexer::lex(source, 0).ok()?;
+        names.extend(kalinga_syntax::parser::parse(tokens).ok()?.exports);
+    }
+    Some(names)
 }

@@ -1,8 +1,9 @@
 // Asteroids: turn with A / D (or arrows), thrust with W, fire with space.
-import "std/game"
+import std.game
+import std.math2d
 
 /// Keeps a position on screen by wrapping around the edges.
-fn wrap(p: Vec2, w: float, h: float) -> Vec2 {
+fn wrap(p: math2d.Vec2, w: float, h: float) -> math2d.Vec2 {
     var q = p
     if q.x < 0.0 { q.x += w }
     if q.x > w { q.x -= w }
@@ -12,14 +13,14 @@ fn wrap(p: Vec2, w: float, h: float) -> Vec2 {
 }
 
 struct Bullet {
-    var pos: Vec2
-    vel: Vec2
+    var pos: math2d.Vec2
+    vel: math2d.Vec2
     var life: float = 1.2
 }
 
 struct Rock {
-    var pos: Vec2
-    vel: Vec2
+    var pos: math2d.Vec2
+    vel: math2d.Vec2
     radius: float
 
     /// Two smaller rocks flying apart, or none if this one was already small.
@@ -27,7 +28,7 @@ struct Rock {
         var parts: [Rock] = []
         if self.radius > 15.0 {
             for i in 0..2 {
-                dir = Vec2.from_angle(Random.float() * Math.TAU, 40.0 + Random.float() * 60.0)
+                dir = math2d.Vec2.from_angle(Random.float() * Math.TAU, 40.0 + Random.float() * 60.0)
                 parts.push(Rock(self.pos, self.vel + dir, self.radius / 2.0))
             }
         }
@@ -36,28 +37,28 @@ struct Rock {
 }
 
 class Ship {
-    var pos: Vec2 = Vec2.zero()
-    var vel: Vec2 = Vec2.zero()
+    var pos: math2d.Vec2 = math2d.Vec2.zero()
+    var vel: math2d.Vec2 = math2d.Vec2.zero()
     var angle: float = -Math.PI / 2.0
     var cooldown: float
 
-    init(pos: Vec2) {
+    init(pos: math2d.Vec2) {
         self.pos = pos
     }
 
-    fn nose() -> Vec2 {
-        return self.pos + Vec2.from_angle(self.angle, 16.0)
+    fn nose() -> math2d.Vec2 {
+        return self.pos + math2d.Vec2.from_angle(self.angle, 16.0)
     }
 
-    fn corners() -> [Vec2] {
-        return [self.nose(), self.pos + Vec2.from_angle(self.angle + 2.5, 12.0), self.pos + Vec2.from_angle(self.angle - 2.5, 12.0)]
+    fn corners() -> [math2d.Vec2] {
+        return [self.nose(), self.pos + math2d.Vec2.from_angle(self.angle + 2.5, 12.0), self.pos + math2d.Vec2.from_angle(self.angle - 2.5, 12.0)]
     }
 }
 
-class Asteroids : Game {
+class Asteroids : game.Game {
     width: float = 800.0
     height: float = 600.0
-    var ship: Ship = Ship(Vec2(400.0, 300.0))
+    var ship: Ship = Ship(math2d.Vec2(400.0, 300.0))
     var bullets: [Bullet]
     var rocks: [Rock]
     var score: int
@@ -73,20 +74,20 @@ class Asteroids : Game {
         self.level += 1
         for i in 0..self.level + 3 {
             // Start rocks away from the centre, where the ship is.
-            edge = Vec2.from_angle(Random.float() * Math.TAU, 260.0)
-            pos = Vec2(self.width / 2.0, self.height / 2.0) + edge
-            self.rocks.push(Rock(pos, Vec2.from_angle(Random.float() * Math.TAU, 30.0 + Random.float() * 40.0), 40.0))
+            edge = math2d.Vec2.from_angle(Random.float() * Math.TAU, 260.0)
+            pos = math2d.Vec2(self.width / 2.0, self.height / 2.0) + edge
+            self.rocks.push(Rock(pos, math2d.Vec2.from_angle(Random.float() * Math.TAU, 30.0 + Random.float() * 40.0), 40.0))
         }
     }
 
     fn fire() {
         if self.ship.cooldown <= 0.0 {
-            self.bullets.push(Bullet(self.ship.nose(), self.ship.vel + Vec2.from_angle(self.ship.angle, 450.0)))
+            self.bullets.push(Bullet(self.ship.nose(), self.ship.vel + math2d.Vec2.from_angle(self.ship.angle, 450.0)))
             self.ship.cooldown = 0.2
         }
     }
 
-    override fn update(input: Input, dt: float) {
+    override fn update(input: game.Input, dt: float) {
         if input.key_pressed("escape") {
             input.quit()
         }
@@ -101,7 +102,7 @@ class Asteroids : Game {
         if input.key_down("a") || input.key_down("left") { self.ship.angle -= 4.0 * dt }
         if input.key_down("d") || input.key_down("right") { self.ship.angle += 4.0 * dt }
         if input.key_down("w") || input.key_down("up") {
-            self.ship.vel += Vec2.from_angle(self.ship.angle, 300.0 * dt)
+            self.ship.vel += math2d.Vec2.from_angle(self.ship.angle, 300.0 * dt)
         }
         if input.key_down("space") { self.fire() }
         self.step(dt)
@@ -147,7 +148,7 @@ class Asteroids : Game {
         for r in self.rocks {
             if r.pos.distance(self.ship.pos) < r.radius + 10.0 {
                 self.lives -= 1
-                self.ship = Ship(Vec2(self.width / 2.0, self.height / 2.0))
+                self.ship = Ship(math2d.Vec2(self.width / 2.0, self.height / 2.0))
                 if self.lives == 0 { self.over = true }
                 break
             }
@@ -164,24 +165,24 @@ class Asteroids : Game {
         self.over = false
         self.rocks = []
         self.bullets = []
-        self.ship = Ship(Vec2(self.width / 2.0, self.height / 2.0))
+        self.ship = Ship(math2d.Vec2(self.width / 2.0, self.height / 2.0))
         self.next_level()
     }
 
-    override fn draw(screen: Screen) {
-        screen.clear(Color.rgb(8, 10, 20))
+    override fn draw(screen: game.Screen) {
+        screen.clear(game.Color.rgb(8, 10, 20))
         for r in self.rocks {
-            screen.circle_outline(r.pos, r.radius, 2.0, Color.GRAY)
+            screen.circle_outline(r.pos, r.radius, 2.0, game.Color.GRAY)
         }
         for b in self.bullets {
-            screen.circle(b.pos, 2.5, Color.YELLOW)
+            screen.circle(b.pos, 2.5, game.Color.YELLOW)
         }
         c = self.ship.corners()
-        screen.triangle(c[0], c[1], c[2], Color.SKY)
-        screen.text("score {self.score}   lives {self.lives}   level {self.level}", Vec2(16.0, 30.0), 24.0, Color.WHITE)
+        screen.triangle(c[0], c[1], c[2], game.Color.SKY)
+        screen.text("score {self.score}   lives {self.lives}   level {self.level}", math2d.Vec2(16.0, 30.0), 24.0, game.Color.WHITE)
         if self.over {
             msg = "game over - space to play again"
-            screen.text(msg, Vec2((self.width - screen.text_width(msg, 32.0)) / 2.0, 300.0), 32.0, Color.ORANGE)
+            screen.text(msg, math2d.Vec2((self.width - screen.text_width(msg, 32.0)) / 2.0, 300.0), 32.0, game.Color.ORANGE)
         }
     }
 }

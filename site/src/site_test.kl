@@ -1,12 +1,6 @@
 // `utkal test` in site/: the Markdown renderer, the highlighter, heading ids and links.
 // The tests run in site/, so the repository root is `..`.
 
-import "../src/highlight.kl"
-import "../src/links.kl"
-import "../src/markdown.kl"
-import "../src/pages.kl"
-import "../src/text.kl"
-
 fn md(source: str) -> str {
     links = Links("..")
     links.current = "docs/test.md"
@@ -42,7 +36,7 @@ test fn links_to_chapters_and_the_repository() {
     assert_eq(links.href("09-classes.md#fixed-and-var-fields"), "/docs/09-classes/#fixed-and-var-fields")
     assert_eq(links.href("README.md"), "/docs/")
     assert_eq(links.href("#a-counter"), "#a-counter")
-    assert_eq(links.href("../examples/web/counter.kl"), GITHUB + "/blob/main/examples/web/counter.kl")
+    assert_eq(links.href("../examples/web/counter/main.kl"), GITHUB + "/blob/main/examples/web/counter/main.kl")
     assert_eq(links.href("../examples/web"), GITHUB + "/tree/main/examples/web")
     assert_eq(links.href("https://example.com/x"), "https://example.com/x")
     links.current = "CHANGELOG.md"

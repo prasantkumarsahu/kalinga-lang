@@ -26,7 +26,7 @@ space-game/
     └── main.kl      fn main() { ... }
 ```
 
-`utkal new mylib --lib` creates a library instead: `src/lib.kl` (what other projects get when
+`utkal new mylib --lib` creates a library instead: `src/lib.kl` (a starter file whose exports callers see when
 they import it) and `tests/greet.kl`. `utkal new site --web` creates a web app: a page in
 `src/main.kl` and `styles.css` (see [29. Web](29-web.md#web-projects)).
 
@@ -80,62 +80,25 @@ utkal remove shared
 
 ## Using a package
 
-`import` with the package's name (no `.kl`) loads its `src/lib.kl`; `"name/file"` loads
-`src/file.kl`:
+A dependency named `mathx` has root module `mathx`. Its public declarations
+come from all direct source files in its `src/` directory. Use a dotted path
+for a subdirectory. A hyphen in a package name becomes an underscore in code.
 
 ```kalinga
-import "mathx"
-import "mathx/noise"
+import mathx
+import mathx.noise as noise
 
 fn main() {
-    v = Vec2(3.0, 4.0)
-    println(v.length(), perlin(0.5, 0.5))
+    v = mathx.Vec2(3.0, 4.0)
+    println(v.length(), noise.perlin(0.5, 0.5))
 }
 ```
-
-Paths ending in `.kl` are still files next to the importing file, as in
-[17. Modules](17-modules.md).
 
 ## Namespaces: `import ... as`
 
-Each package has its own names. Two packages may both declare a `Vec2`, and so may your
-project. To use a package's names behind a prefix, import it `as` a name:
-
-```kalinga
-import "mathx" as mx
-import "physics" as phys
-
-struct Vec2 {
-    x: int
-    y: int
-}
-
-fn main() {
-    a = mx.Vec2(1.0, 2.0)
-    b: mx.Vec2 = mx.Vec2(3.0, 4.0)
-    body = phys.Body(a)
-    println(a.dot(b), mx.version(), Vec2(1, 2))
-}
-```
-
-- `alias.Name` works for functions, classes, structs, enums and interfaces, in code and in
-  types (`b: mx.Vec2 = ...`).
-- A plain `import "mathx"` brings the names in directly. Inside a file, a name is looked up
-  in its own package (or project) first, then in the packages it imports.
-- When two plainly imported packages both have the name you use, the compiler asks you to
-  pick one:
-
-```text
-main.kl:5:13: error: `Vec2` is defined in both `mathx` and `physics`; use `import "..." as name` and write `name.Vec2`
-```
-
-- Messages name a package's types as `package.Name`:
-
-```text
-main.kl:4:20: error: expected `Point`, found `pixels.Point`
-```
-
-Files of your own project (imported with `.kl` paths) share one set of names, as before.
+Each file can give a module its own local alias. Two dependencies can both
+export `Point`. Write `import graphics as gfx` and `import mathx`, then use
+`gfx.Point` and `mathx.Point`. See [Modules](17-modules.md).
 
 ## Versions and utkal.lock
 
@@ -169,20 +132,20 @@ commit, shared by all projects.
 
 | Command | Does |
 |---|---|
-| `utkal build` | downloads what is missing, compiles `src/main.kl` to `target/<name>` (`.exe` on Windows) |
+| `utkal build` | downloads what is missing, compiles the root module to `target/<name>` (`.exe` on Windows) |
 | `utkal run [args...]` | builds, then runs with the arguments |
 | `utkal serve [--port n]` | for a web app: serves it at `http://localhost:8080`, building again on every change |
-| `utkal check` | reports errors in `src/main.kl` / `src/lib.kl` |
+| `utkal check` | checks all source modules |
 | `utkal test` | runs the `test fn`s in `src/` and `tests/` (see [Testing](24-tooling.md#testing)), and every other `tests/*.kl` program, which passes when it exits with code 0 |
 | `utkal update` | refreshes `utkal.lock` |
 
 `utkal new --lib` starts `tests/greet.kl` with a test:
 
 ```kalinga
-import "../src/lib.kl"
+import mylib
 
 test fn greets_by_name() {
-    assert_eq(greet("utkal"), "Hello, utkal!")
+    assert_eq(mylib.greet("utkal"), "Hello, utkal!")
 }
 ```
 
@@ -220,7 +183,7 @@ combined; incompatible versions (`"0.3"` and `"0.4"`) are an error.
 ## Publishing a package
 
 There is no central registry yet: a package is a git repository with a `utkal.toml` and a
-`src/lib.kl`. Push it, tag releases as `v0.1.0`, `v0.2.0`, ..., and others add it with
+source files in `src/`. Push it, tag releases as `v0.1.0`, `v0.2.0`, ..., and others add it with
 `utkal add name --git <url> --version 0.1`.
 
 ---

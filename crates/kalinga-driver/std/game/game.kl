@@ -1,5 +1,5 @@
 // 2D games: a window, drawing, keyboard and mouse, images and sounds.
-// Use with `import "std/game"`. Built on the Rust library macroquad.
+// Use with `import std.game`. Built on the Rust library macroquad.
 //
 //     class MyGame : Game {
 //         override fn update(input: Input, dt: float) { ... }
@@ -7,7 +7,7 @@
 //     }
 //     fn main() { Window.run("My Game", 800, 600, MyGame()) }
 
-import "std/math2d"
+import std.math2d
 
 use crate "macroquad" = "0.4"
 use rust "game_glue.rs"
@@ -15,7 +15,7 @@ use rust "game_glue.rs"
 // ---------------------------------------------------------------- colours
 
 /// A colour with red, green, blue and alpha (opacity) from 0.0 to 1.0.
-struct Color {
+public struct Color {
     r: float
     g: float
     b: float
@@ -47,14 +47,14 @@ struct Color {
 // ---------------------------------------------------------------- the game
 
 /// Implement this interface and pass the object to `Window.run`.
-interface Game {
+public interface Game {
     /// Called once per frame before drawing; `dt` is the time since the last frame in seconds.
     fn update(input: Input, dt: float)
     /// Called once per frame to draw everything.
     fn draw(screen: Screen)
 }
 
-class Window {
+public class Window {
     /// Opens a window and runs `game` until the window is closed or `input.quit()` is called.
     static fn run(title: str, width: int, height: int, game: Game) {
         gk_run(title, width, height, game)
@@ -65,7 +65,7 @@ class Window {
 
 /// Keyboard and mouse. Key names: "a".."z", "0".."9", "left", "right", "up", "down",
 /// "space", "enter", "escape", "shift", "ctrl", "tab", "backspace".
-class Input {
+public class Input {
     /// Is the key held down right now?
     fn key_down(key: str) -> bool {
         return gk_key_down(key)
@@ -77,8 +77,8 @@ class Input {
     }
 
     /// The mouse position in window pixels.
-    fn mouse() -> Vec2 {
-        return Vec2(gk_mouse_x(), gk_mouse_y())
+    fn mouse() -> math2d.Vec2 {
+        return math2d.Vec2(gk_mouse_x(), gk_mouse_y())
     }
 
     /// Mouse buttons: "left", "right", "middle".
@@ -98,7 +98,7 @@ class Input {
 
 // ---------------------------------------------------------------- drawing
 
-class Screen {
+public class Screen {
     fn width() -> float {
         return gk_screen_width()
     }
@@ -107,40 +107,40 @@ class Screen {
         return gk_screen_height()
     }
 
-    fn size() -> Vec2 {
-        return Vec2(gk_screen_width(), gk_screen_height())
+    fn size() -> math2d.Vec2 {
+        return math2d.Vec2(gk_screen_width(), gk_screen_height())
     }
 
     fn clear(c: Color) {
         gk_clear(c)
     }
 
-    fn rect(r: Rect, c: Color) {
+    fn rect(r: math2d.Rect, c: Color) {
         gk_rect(r, c)
     }
 
-    fn rect_outline(r: Rect, thickness: float, c: Color) {
+    fn rect_outline(r: math2d.Rect, thickness: float, c: Color) {
         gk_rect_outline(r, thickness, c)
     }
 
-    fn circle(center: Vec2, radius: float, c: Color) {
+    fn circle(center: math2d.Vec2, radius: float, c: Color) {
         gk_circle(center, radius, c)
     }
 
-    fn circle_outline(center: Vec2, radius: float, thickness: float, c: Color) {
+    fn circle_outline(center: math2d.Vec2, radius: float, thickness: float, c: Color) {
         gk_circle_outline(center, radius, thickness, c)
     }
 
-    fn line(from: Vec2, to: Vec2, thickness: float, c: Color) {
+    fn line(from: math2d.Vec2, to: math2d.Vec2, thickness: float, c: Color) {
         gk_line(from, to, thickness, c)
     }
 
-    fn triangle(a: Vec2, b: Vec2, c: Vec2, color: Color) {
+    fn triangle(a: math2d.Vec2, b: math2d.Vec2, c: math2d.Vec2, color: Color) {
         gk_triangle(a, b, c, color)
     }
 
     /// Text with its baseline starting at `pos`; `size` is in pixels.
-    fn text(s: str, pos: Vec2, size: float, c: Color) {
+    fn text(s: str, pos: math2d.Vec2, size: float, c: Color) {
         gk_text(s, pos, size, c)
     }
 
@@ -150,12 +150,12 @@ class Screen {
     }
 
     /// Draws an image with its top-left corner at `pos`, at its own size.
-    fn image(img: Image, pos: Vec2) {
-        gk_image(img.handle, Rect(pos.x, pos.y, img.width(), img.height()), 0.0)
+    fn image(img: Image, pos: math2d.Vec2) {
+        gk_image(img.handle, math2d.Rect(pos.x, pos.y, img.width(), img.height()), 0.0)
     }
 
     /// Draws an image stretched into `dest`, rotated by `rotation` radians around its centre.
-    fn image_in(img: Image, dest: Rect, rotation: float) {
+    fn image_in(img: Image, dest: math2d.Rect, rotation: float) {
         gk_image(img.handle, dest, rotation)
     }
 
@@ -172,11 +172,11 @@ class Screen {
 
 // ---------------------------------------------------------------- images and sounds
 
-extern type GkImage
-extern type GkSound
+public extern type GkImage
+public extern type GkSound
 
 /// An image loaded from a PNG or JPEG file.
-struct Image {
+public struct Image {
     handle: GkImage
 
     static fn load(path: str) -> Result<Image, str> {
@@ -194,7 +194,7 @@ struct Image {
 }
 
 /// A sound loaded from a WAV or OGG file.
-struct Sound {
+public struct Sound {
     handle: GkSound
 
     static fn load(path: str) -> Result<Sound, str> {
@@ -229,20 +229,20 @@ extern fn gk_quit()
 extern fn gk_screen_width() -> float
 extern fn gk_screen_height() -> float
 extern fn gk_clear(c: Color)
-extern fn gk_rect(r: Rect, c: Color)
-extern fn gk_rect_outline(r: Rect, thickness: float, c: Color)
-extern fn gk_circle(center: Vec2, radius: float, c: Color)
-extern fn gk_circle_outline(center: Vec2, radius: float, thickness: float, c: Color)
-extern fn gk_line(from: Vec2, to: Vec2, thickness: float, c: Color)
-extern fn gk_triangle(a: Vec2, b: Vec2, c: Vec2, color: Color)
-extern fn gk_text(s: str, pos: Vec2, size: float, c: Color)
+extern fn gk_rect(r: math2d.Rect, c: Color)
+extern fn gk_rect_outline(r: math2d.Rect, thickness: float, c: Color)
+extern fn gk_circle(center: math2d.Vec2, radius: float, c: Color)
+extern fn gk_circle_outline(center: math2d.Vec2, radius: float, thickness: float, c: Color)
+extern fn gk_line(from: math2d.Vec2, to: math2d.Vec2, thickness: float, c: Color)
+extern fn gk_triangle(a: math2d.Vec2, b: math2d.Vec2, c: math2d.Vec2, color: Color)
+extern fn gk_text(s: str, pos: math2d.Vec2, size: float, c: Color)
 extern fn gk_text_width(s: str, size: float) -> float
 extern fn gk_fps() -> int
 extern fn gk_screenshot(path: str)
 extern fn gk_image_load(path: str) -> Result<GkImage, str>
 extern fn gk_image_width(img: GkImage) -> float
 extern fn gk_image_height(img: GkImage) -> float
-extern fn gk_image(img: GkImage, dest: Rect, rotation: float)
+extern fn gk_image(img: GkImage, dest: math2d.Rect, rotation: float)
 extern fn gk_sound_load(path: str) -> Result<GkSound, str>
 extern fn gk_sound_play(s: GkSound, looped: bool, volume: float)
 extern fn gk_sound_stop(s: GkSound)

@@ -46,7 +46,7 @@ pub fn context(text: &str, offset: usize, word_start: usize) -> Context {
     let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
     let before = &text[line_start..word_start];
     let trimmed = before.trim_start();
-    if trimmed.starts_with("import ") && before.matches('"').count() == 1 {
+    if trimmed.starts_with("import ") && !trimmed.contains(" as ") {
         return Context::ImportPath;
     }
     let Some(code) = code_part(before) else { return Context::Nothing };

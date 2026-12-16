@@ -19,8 +19,8 @@ compiler itself, so what the editor shows is exactly what the compiler sees:
   - types after `:`, `->` and `<`; bases after `class Name :`
   - in a `match`, the patterns of the matched value
   - inside a class body, `override fn` stubs (required ones first) and member keywords
-  - `import "pkg" as name`: the package's declarations after `name.`; `std/...` modules and
-    the project's packages inside `import "`
+  - `import pkg as name`: the package's declarations after `name.`; `std.…` modules and
+    the project's packages inside `import `
 - Hover: the type of a variable, or the signature of a function, method, class, struct,
   field, enum variant, constant or library function, with its `///` documentation (Markdown)
 - Signature help for every kind of call, with the current argument highlighted
@@ -30,8 +30,8 @@ compiler itself, so what the editor shows is exactly what the compiler sees:
 - Quick fixes: mark a method `override fn`, remove a wrong `override`, add a missing
   interface or abstract method, make a fixed variable or field `var`
 - Format Document (`kalinga fmt`)
-- Web code: a file that imports `std/web`, or a project with `target = "web"`, is checked
-  as a web build, so threads, `std/fs` and `use rust` are reported while you type; where an
+- Web code: a file that imports `std.web`, or a project with `target = "web"`, is checked
+  as a web build, so threads, `std.fs` and `use rust` are reported while you type; where an
   enum is wanted (`el.on(`, `Document.create(`), its values are offered first
   (`EventKind.Click`, `Tag.Div`). The status bar shows `web` or `native` for the active file.
 - Syntax highlighting, snippets (`main`, `fn`, `class`, `struct`, `match`, `gameclass`, and

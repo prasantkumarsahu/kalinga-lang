@@ -202,6 +202,29 @@ impl Parser {
     /// One top-level declaration.
     fn item(&mut self, prog: &mut Program) -> Result<()> {
         self.attributes()?;
+        let public = matches!(self.peek(),Tok::Ident(n) if n=="public") && !self.next_is(&Tok::Colon);
+        if public || self.check(&Tok::Private) {
+            self.advance();
+            let save = self.i;
+            if self.check(&Tok::Async) || self.check(&Tok::Abstract) || self.check(&Tok::Extern) {
+                self.advance();
+            }
+            match self.peek() {
+                Tok::Fn | Tok::Struct | Tok::Class | Tok::Interface | Tok::Enum => {
+                    self.advance();
+                }
+                Tok::Ident(n) if n == "type" && self.i != save => {
+                    self.advance();
+                }
+                Tok::Ident(_) if self.next_is(&Tok::Colon) => {}
+                _ => return err("expected a declaration after visibility modifier", self.pos()),
+            }
+            let name = self.ident("declaration name")?.0;
+            if public {
+                prog.exports.insert(name);
+            }
+            self.i = save;
+        }
         match self.peek() {
             Tok::Fn => prog.functions.push(self.function(Mods::default())?),
             Tok::Async => {
@@ -237,18 +260,22 @@ impl Parser {
             Tok::Extern => self.extern_decl(prog)?,
             Tok::Import => {
                 let pos = self.advance().pos;
-                match self.advance().tok {
-                    Tok::Str(path) => {
-                        let alias = if self.eat(&Tok::As) { Some(self.ident("a name after `as`")?.0) } else { None };
-                        prog.imports.push(Import { path, alias, pos });
-                    }
-                    other => {
-                        return err(
-                            format!("expected a file name in quotes after `import`, found {}", other.describe()),
-                            pos,
-                        );
-                    }
+                if matches!(self.peek(), Tok::Str(_)) {
+                    return err(
+                        "quoted imports were removed; use a dotted module like `import std.json` or run `kalinga fix`",
+                        pos,
+                    );
                 }
+                let mut segments = vec![self.ident("module name")?.0];
+                while self.eat(&Tok::Dot) {
+                    segments.push(self.ident("module name after dot")?.0);
+                }
+                let alias = if self.eat(&Tok::As) {
+                    Some(self.ident("a name after `as`")?.0)
+                } else {
+                    segments.last().cloned()
+                };
+                prog.imports.push(Import { segments, alias, pos });
                 self.end_of_statement()?;
             }
             other => {
@@ -423,7 +450,7 @@ impl Parser {
                 if self.eat(&Tok::Colon) {
                     let mut b = BoundDecl { param: param.clone(), names: vec![] };
                     loop {
-                        let (n, npos) = self.ident("an interface, `Show`, `Eq` or `Ord`")?;
+                        let (n, npos) = self.qualified_ident("an interface, `Show`, `Eq` or `Ord`")?;
                         let args = if self.check(&Tok::Lt) { self.targs()? } else { vec![] };
                         b.names.push((n, args, npos));
                         if !self.eat(&Tok::Plus) {
@@ -443,13 +470,22 @@ impl Parser {
     }
 
     /// `: Base, Store<int>` after a class or interface name: the names and their type arguments.
+    fn qualified_ident(&mut self, what: &str) -> Result<(String, Span)> {
+        let (mut name, pos) = self.ident(what)?;
+        if self.eat(&Tok::Dot) {
+            name.push('.');
+            name.push_str(&self.ident(what)?.0);
+        }
+        Ok((name, pos))
+    }
+
     #[allow(clippy::type_complexity)]
     fn bases(&mut self, what: &str) -> Result<(Vec<(String, Span)>, Vec<Vec<TypeExpr>>)> {
         let mut bases = Vec::new();
         let mut args = Vec::new();
         if self.eat(&Tok::Colon) {
             loop {
-                bases.push(self.ident(what)?);
+                bases.push(self.qualified_ident(what)?);
                 args.push(if self.check(&Tok::Lt) { self.targs()? } else { vec![] });
                 if !self.eat(&Tok::Comma) {
                     break;
@@ -877,7 +913,12 @@ impl Parser {
             Tok::Ident(n) if n == "_" => Pattern::Wildcard,
             Tok::Ident(n) => {
                 // Optional `Enum.` prefix.
-                let name = if self.eat(&Tok::Dot) { self.ident("variant name")?.0 } else { n };
+                let name = if self.eat(&Tok::Dot) {
+                    let second = self.ident("variant name")?.0;
+                    if self.eat(&Tok::Dot) { format!("{n}.{second}.{}", self.ident("variant name")?.0) } else { second }
+                } else {
+                    n
+                };
                 let mut binds = Vec::new();
                 if self.eat(&Tok::LParen) {
                     while !self.check(&Tok::RParen) {
@@ -1327,7 +1368,7 @@ impl Parser {
         while self.check(&Tok::As) || self.check(&Tok::Is) {
             let pos = self.pos();
             let test_only = self.advance().tok == Tok::Is;
-            let (class, _) = self.ident("a class name")?;
+            let (class, _) = self.qualified_ident("a class name")?;
             e = Expr { kind: ExprKind::Downcast { value: Box::new(e), class, test_only }, pos };
         }
         Ok(e)
@@ -1381,6 +1422,19 @@ impl Parser {
                     _ => {}
                 }
                 let (name, _) = self.ident("field or method name after `.`")?;
+                if self.check(&Tok::Lt)
+                    && let ExprKind::Ident(alias) = &e.kind
+                {
+                    let save = self.i;
+                    if let Ok(t) = self.targs()
+                        && self.check(&Tok::LParen)
+                    {
+                        let args = self.args()?;
+                        e = Expr { kind: ExprKind::Call(format!("{alias}.{name}"), t, args), pos };
+                        continue;
+                    }
+                    self.i = save;
+                }
                 if self.check(&Tok::LParen) {
                     let args = self.args()?;
                     e = Expr { kind: ExprKind::MethodCall(Box::new(e), name, args), pos };

@@ -1,20 +1,20 @@
 # 28. Reactive Values
 
-`std/reactive` keeps values that depend on each other up to date: change one, and what is
+`std.reactive` keeps values that depend on each other up to date: change one, and what is
 worked out from it, and the code that shows it, follow. It is how a user interface stays in
 step with its data, and it needs no garbage collector.
 
 ```kalinga
-import "std/reactive"
+import std.reactive
 
 fn main() {
-    count = signal(1)
-    doubled = computed(fn() => count.get() * 2)
-    effect(fn() {
+    count = reactive.signal(1)
+    doubled = reactive.computed(fn() => count.get() * 2)
+    reactive.effect(fn() {
         println("count is {count.get()}, doubled is {doubled.get()}")
     })
     count.set(5)
-    batch(fn() {
+    reactive.batch(fn() {
         count.set(6)
         count.set(7)
     })
@@ -60,13 +60,13 @@ groups. A **scope** owns everything made while its `run` is running; `dispose()`
 of it at once, which suits a screen or a part of the user interface that goes away:
 
 ```kalinga
-import "std/reactive"
+import std.reactive
 
 fn main() {
-    ticks = signal(0)
-    page = scope()
+    ticks = reactive.signal(0)
+    page = reactive.scope()
     page.run(fn() {
-        effect(fn() {
+        reactive.effect(fn() {
             println("page sees", ticks.get())
         })
     })

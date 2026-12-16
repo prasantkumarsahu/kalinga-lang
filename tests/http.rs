@@ -6,33 +6,33 @@ use std::net::{TcpListener, TcpStream};
 use std::process::Command;
 
 const PROGRAM: &str = r#"
-import "std/http"
-import "std/json"
+import std.http
+import std.json
 
-async fn show(method: Method, path: str, body: str, headers: {str: str}) {
-    match await Http.send(method, "URL" + path, body, headers) {
+async fn show(method: http.Method, path: str, body: str, headers: {str: str}) {
+    match await http.Http.send(method, "URL" + path, body, headers) {
         Ok(r) => println(method, path, r.status, r.ok(), r.text, r.header("X-Two"))
         Err(e) => println(method, path, "failed:", e)
     }
 }
 
 async fn main() {
-    await show(Method.Get, "/echo", "", {"X-Me": "hi"})
-    await show(Method.Get, "/echo", "body", {})
-    for m in [Method.Post, Method.Put, Method.Patch, Method.Delete] {
+    await show(http.Method.Get, "/echo", "", {"X-Me": "hi"})
+    await show(http.Method.Get, "/echo", "body", {})
+    for m in [http.Method.Post, http.Method.Put, http.Method.Patch, http.Method.Delete] {
         await show(m, "/echo", "", {})
         await show(m, "/echo", "héy", {"Content-Type": "x/y"})
     }
-    await show(Method.Head, "/echo", "", {})
-    await show(Method.Get, "/missing", "", {})
-    await show(Method.Get, "/moved", "", {})
-    r = (await Http.post("URL/echo", "hello")).unwrap()
-    println(Json.parse(r.text).unwrap().get("type")?.as_text(), r.headers["content-type"])
-    all = await Async.all([Http.get("URL/meet"), Http.get("URL/meet")])
+    await show(http.Method.Head, "/echo", "", {})
+    await show(http.Method.Get, "/missing", "", {})
+    await show(http.Method.Get, "/moved", "", {})
+    r = (await http.Http.post("URL/echo", "hello")).unwrap()
+    println(json.Json.parse(r.text).unwrap().get("type")?.as_text(), r.headers["content-type"])
+    all = await Async.all([http.Http.get("URL/meet"), http.Http.get("URL/meet")])
     for one in all {
         println(one.unwrap().text)
     }
-    match await Http.get("http://nothing.invalid/") {
+    match await http.Http.get("http://nothing.invalid/") {
         Ok(_) => println("?")
         Err(e) => println(e.starts_with("network error: "))
     }
@@ -125,7 +125,9 @@ fn serve() -> String {
 }
 
 fn check(name: &str, flags: &[&str]) {
-    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.kl");
     std::fs::write(&file, PROGRAM.replace("URL", &serve())).expect("write");
     let out = Command::new(env!("CARGO_BIN_EXE_kalinga")).arg("run").args(flags).arg(&file).output().expect("kalinga");
     let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");

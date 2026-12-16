@@ -1,7 +1,6 @@
 //! The documents open in the editor and their analyses.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use kalinga_syntax::error::Severity;
@@ -43,6 +42,11 @@ impl World {
         self.docs.remove(uri);
         self.last_good.remove(uri);
         self.docs.values_mut().for_each(|d| d.current = None);
+    }
+
+    pub fn invalidate(&mut self) {
+        self.docs.values_mut().for_each(|doc| doc.current = None);
+        self.last_good.clear();
     }
 
     pub fn uris(&self) -> Vec<Url> {
@@ -99,13 +103,22 @@ impl World {
 
     /// Analyses `text` as the document `uri` (which may be edited, for completion).
     pub fn analyze(&self, uri: &Url, text: &str) -> Snapshot {
-        let open: HashMap<PathBuf, String> = self
-            .docs
-            .iter()
-            .filter(|(u, _)| *u != uri)
-            .filter_map(|(u, d)| Some((std::fs::canonicalize(u.to_file_path().ok()?).ok()?, d.text.clone())))
-            .collect();
-        Snapshot::new(kalinga_driver::analyze(&file_name(uri), text, &open))
+        let mut open = HashMap::new();
+        let mut originals = HashMap::new();
+        for (url, doc) in &self.docs {
+            let Ok(path) = url.to_file_path() else { continue };
+            let key = kalinga_driver::canonical(&path);
+            originals.insert(key.clone(), path);
+            open.insert(key, doc.text.clone());
+        }
+        let mut analysis = kalinga_driver::analyze(&file_name(uri), text, &open);
+        // Navigation should return the editor's original URI, even under a symlink.
+        for path in analysis.paths.iter_mut().flatten() {
+            if let Some(original) = originals.get(path) {
+                path.clone_from(original);
+            }
+        }
+        Snapshot::new(analysis)
     }
 
     /// The problems to show in the document. Problems in an imported file are shown on

@@ -101,7 +101,105 @@ pub fn fix_source(source: &str, from: Option<LangVersion>) -> std::result::Resul
             }
         }
     }
-    Ok(Fixed { text, changed, held_back, held_back_chains })
+    let (text, n) = migrate_imports(&text)?;
+    Ok(Fixed { text, changed: changed + n, held_back, held_back_chains })
+}
+
+/// Migrate local sibling imports, explicitly aliased packages and unambiguous
+/// standard-library symbols. Never guess which declarations to export.
+fn migrate_imports(source: &str) -> std::result::Result<(String, usize), Diagnostic> {
+    let tokens = lexer::lex(source, 0)?;
+    let mut changes = Vec::new();
+    let mut names = HashMap::new();
+    let mut imports = HashSet::new();
+    for (i, pair) in tokens.windows(2).enumerate() {
+        let [first, path] = pair else { continue };
+        let (Tok::Import, Tok::Str(raw)) = (&first.tok, &path.tok) else { continue };
+        let error = || {
+            Diagnostic::error(
+                format!(
+                    "manual migration required for `{raw}`: move related files into a module, mark exports public and qualify references"
+                ),
+                first.pos,
+            )
+        };
+        let alias = if let Some(Tok::As) = tokens.get(i + 2).map(|t| &t.tok) {
+            let Some(Tok::Ident(a)) = tokens.get(i + 3).map(|t| &t.tok) else { return Err(error()) };
+            Some(a.as_str())
+        } else {
+            None
+        };
+        let offset = |t: &Token| byte_offset(source, t.pos.line, t.pos.col).ok_or_else(error);
+        let start = offset(path)?;
+        let end = start + raw.len() + 2;
+        if !source[start..].starts_with(&format!("\"{raw}\"")) {
+            return Err(error());
+        }
+        if raw.ends_with(".kl") && !raw.contains('/') && alias.is_none() {
+            changes.push((offset(first)?, end, String::new()));
+            continue;
+        }
+        let module = raw.trim_end_matches(".kl").replace('/', ".").replace('-', "_");
+        if raw.starts_with("std/") {
+            let leaf = module.strip_prefix("std.").ok_or_else(error)?;
+            let exported = crate::stdlib::exports(leaf).ok_or_else(error)?;
+            if alias.is_none() {
+                for name in exported {
+                    if names.insert(name, leaf.to_string()).is_some() {
+                        return Err(error());
+                    }
+                }
+            }
+        } else if alias.is_none() || raw.contains('/') || raw.ends_with(".kl") {
+            return Err(error());
+        }
+        if !imports.insert(module.clone()) {
+            return Err(error());
+        }
+        changes.push((start, end, module));
+    }
+    if changes.is_empty() {
+        return Ok((source.to_owned(), 0));
+    }
+    qualify_imports(source, &tokens, &names, &mut changes)?;
+    changes.sort();
+    let mut out = source.to_owned();
+    for (start, end, text) in changes.iter().rev() {
+        out.replace_range(*start..*end, text);
+    }
+    Ok((out, changes.len()))
+}
+
+fn qualify_imports(
+    source: &str,
+    tokens: &[Token],
+    names: &HashMap<String, String>,
+    changes: &mut Vec<(usize, usize, String)>,
+) -> std::result::Result<(), Diagnostic> {
+    for (i, t) in tokens.iter().enumerate() {
+        if let Tok::InterpStr(parts) = &t.tok {
+            for part in parts {
+                if let StrPart::Code(code, at) = part {
+                    qualify_imports(source, &lexer::lex_at(code, *at)?, names, changes)?;
+                }
+            }
+        }
+        let Tok::Ident(name) = &t.tok else { continue };
+        let Some(alias) = names.get(name) else { continue };
+        let prev = i.checked_sub(1).map(|j| &tokens[j].tok);
+        if prev == Some(&Tok::Dot) {
+            continue;
+        }
+        if tokens.get(i + 1).is_some_and(|t| matches!(t.tok, Tok::Colon | Tok::Assign))
+            || matches!(prev, Some(Tok::Fn | Tok::Class | Tok::Struct | Tok::Enum | Tok::Interface | Tok::Var))
+        {
+            return Err(Diagnostic::error(format!("ambiguous `{name}`; qualify imports manually"), t.pos));
+        }
+        if let Some(at) = byte_offset(source, t.pos.line, t.pos.col) {
+            changes.push((at, at, format!("{alias}.")));
+        }
+    }
+    Ok(())
 }
 
 /// Before 0.8, `x?.y` meant `(x?).y`: for each, the `(` to insert where `x` starts and the

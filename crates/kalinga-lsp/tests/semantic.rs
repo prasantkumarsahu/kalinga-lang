@@ -6,7 +6,7 @@ use lsp_types::*;
 
 /// (text, type, modifiers) of every token in `src`.
 fn tokens(src: &str) -> Vec<(String, String, Vec<String>)> {
-    let (mut world, uri) = common::open(&std::env::temp_dir(), src);
+    let (mut world, uri) = common::open(&std::env::temp_dir().join("kalinga-isolated-lsp"), src);
     let params = SemanticTokensParams {
         text_document: TextDocumentIdentifier { uri },
         work_done_progress_params: WorkDoneProgressParams::default(),

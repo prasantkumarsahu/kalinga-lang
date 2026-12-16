@@ -1,33 +1,33 @@
 # 29. Web
 
 A Kalinga program can run in a browser. `kalinga build --web` writes it out as JavaScript,
-with an HTML page to load it, and `std/web` gives it the page: elements, events, timers,
+with an HTML page to load it, and `std.web` gives it the page: elements, events, timers,
 HTTP, storage and the address bar.
 
-`std/web` is small on purpose. It is the layer a user interface is built on, not a UI
+`std.web` is small on purpose. It is the layer a user interface is built on, not a UI
 framework: components, routing and styling systems belong in packages built on top of it.
-It does not depend on `std/reactive` either; a program that wants values that keep the page
+It does not depend on `std.reactive` either; a program that wants values that keep the page
 up to date imports both, as below.
 
 ## A counter
 
 ```kalinga
-import "std/reactive"
-import "std/web"
+import std.reactive
+import std.web
 
 fn main() {
-    app = Document.app()
-    count = signal(0)
+    app = web.Document.app()
+    count = reactive.signal(0)
 
-    shown = app.append(Document.create(Tag.P))
-    effect(fn() {
+    shown = app.append(web.Document.create(web.Tag.P))
+    reactive.effect(fn() {
         shown.set_text("Clicked {count.get()} times")
         shown.toggle_class("big", count.get() >= 10)
     })
 
-    plus = app.append(Document.create(Tag.Button))
+    plus = app.append(web.Document.create(web.Tag.Button))
     plus.set_text("+1")
-    plus.on(EventKind.Click, fn(e: Event) { count.update(fn(n) => n + 1) })
+    plus.on(web.EventKind.Click, fn(e: web.Event) { count.update(fn(n) => n + 1) })
 }
 ```
 
@@ -94,15 +94,15 @@ Put CSS in `.css` files next to the main file; `kalinga build --web` copies them
 `dist` and links them from the page. From code, give elements classes and styles:
 
 ```kalinga
-import "std/web"
+import std.web
 
 fn main() {
-    note = Document.app().append(Document.create(Tag.P))
+    note = web.Document.app().append(web.Document.create(web.Tag.P))
     note.set_text("Saved")
     note.add_class("note")
     note.toggle_class("error", false)
     note.set_style("color", "green")
-    Document.add_styles(".note {{ font-weight: bold; }}")
+    web.Document.add_styles(".note {{ font-weight: bold; }}")
 }
 ```
 
@@ -167,17 +167,17 @@ gives back a `Listener`; `listener.remove()` stops it.
 | `stop()` | Stops the event reaching the elements around this one |
 
 ```kalinga
-import "std/web"
+import std.web
 
 fn main() {
-    app = Document.app()
-    name = app.append(Document.create(Tag.Input))
-    greeting = app.append(Document.create(Tag.P))
-    name.on(EventKind.Input, fn(e: Event) { greeting.set_text("Hello, {e.value()}!") })
-    Window.on_key(fn(e: Event) {
+    app = web.Document.app()
+    name = app.append(web.Document.create(web.Tag.Input))
+    greeting = app.append(web.Document.create(web.Tag.P))
+    name.on(web.EventKind.Input, fn(e: web.Event) { greeting.set_text("Hello, {e.value()}!") })
+    web.Window.on_key(fn(e: web.Event) {
         match e.key() {
-            Key.Escape => name.set_value("")
-            Key.Enter => greeting.add_class("sent")
+            web.Key.Escape => name.set_value("")
+            web.Key.Enter => greeting.add_class("sent")
             _ => {}
         }
     })
@@ -198,24 +198,25 @@ An animation asks for the next frame at the end of each one.
 
 ## HTTP
 
-`std/web` brings in [`std/http`](15-standard-library.md#http-stdhttp), the same requests
+`std.web` programs can import [`std.http`](15-standard-library.md#http-stdhttp), the same requests
 native programs make: `Http.get(url)`, `Http.post(url, body)` and
 `Http.send(method, url, body, headers)` are `async` and give `Result<Response, str>`. The
 error is a network failure; a response of any status, 404 included, is `Ok`. For JSON, read
-`r.text` with [`std/json`](15-standard-library.md#json-stdjson).
+`r.text` with [`std.json`](15-standard-library.md#json-stdjson).
 
 ```kalinga
-import "std/web"
+import std.web
+import std.http
 
-async fn load(shown: Element) {
-    match await Http.get("/api/items") {
+async fn load(shown: web.Element) {
+    match await http.Http.get("/api/items") {
         Ok(r) => shown.set_text(if r.ok() { r.text } else { "error {r.status}" })
         Err(e) => shown.set_text("offline: {e}")
     }
 }
 
 fn main() {
-    shown = Document.app().append(Document.create(Tag.P))
+    shown = web.Document.app().append(web.Document.create(web.Tag.P))
     Async.run(load(shown))
 }
 ```
@@ -241,33 +242,33 @@ runs `test fn`s the same way.
 
 ## Your own JavaScript
 
-Anything `std/web` does not cover can be written as an `extern fn` with a JavaScript body
+Anything `std.web` does not cover can be written as an `extern fn` with a JavaScript body
 (chapter 19). The types `JsNode` and `JsEvent` are the browser's own objects; an
 `Element`'s `node` field and an `Event`'s `event` field hold them.
 
 ```kalinga
-import "std/web"
+import std.web
 
-extern fn scroll_to_top(node: JsNode) = js {
+extern fn scroll_to_top(node: web.JsNode) = js {
     node.scrollTop = 0;
 }
 
 fn main() {
-    scroll_to_top(Document.body().node)
+    scroll_to_top(web.Document.body().node)
 }
 ```
 
 ## What a web build leaves out
 
 - Only the code the program reaches from `main` is written to `app.js`; unused parts of
-  `std/web` and other modules are left out.
-- Threads, channels, `Shared`, `par_map`, reading the console, `std/fs`, `std/game`,
+  `std.web` and other modules are left out.
+- Threads, channels, `Shared`, `par_map`, reading the console, `std.fs`, `std.game`,
   `use rust` and `rust { }` bodies are not available, and are compile errors in a web
   build (chapter 23).
-- A program that imports `std/web` (directly or through its imports) is built for the web
+- A program that imports `std.web` (directly or through its imports) is built for the web
   without `--web`: `kalinga run app.kl` runs it with Node.js and `kalinga build app.kl`
   writes `dist/`. In a utkal project, `target` decides instead, and a native project that
-  imports `std/web` is an error.
+  imports `std.web` is an error.
 - The editor checks each file for the same target, so what a web build lacks is reported
   while you type.
 

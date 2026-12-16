@@ -30,15 +30,15 @@ Exit codes:
 ### Examples
 
 ```bash
-kalinga run examples/oop.kl
+kalinga run examples/oop/main.kl
 ```
 
 ```bash
-kalinga build examples/fib.kl -o fib.exe
+kalinga build examples/fib/main.kl -o fib.exe
 ```
 
 ```bash
-kalinga emit examples/hello.kl > hello.rs
+kalinga emit examples/hello/main.kl > hello.rs
 ```
 
 ### Where files go
@@ -49,7 +49,7 @@ the error message includes the path of the generated `.rs` file so it can be ins
 
 `rustc` must be on your PATH for `run` and `build`. `check` and `emit` work without it.
 
-Programs with `use crate` (or `[rust-dependencies]`, or `import "std/game"`) are built with `cargo` in a project under
+Programs with `use crate` (or `[rust-dependencies]`, or `import std.game`) are built with `cargo` in a project under
 `kalinga-build/cargo/<name>`; compiled crates are kept in `kalinga-build/cargo-target`
 and shared by all programs, so only the first build that uses a crate is slow.
 
@@ -71,7 +71,7 @@ checks work there too.
 | `utkal build` | Download what is missing, compile `src/main.kl` to `target/<name>` |
 | `utkal run [args...]` | Build and run, passing the arguments on (a web app runs with Node.js) |
 | `utkal serve [--port <n>]` | Serve a web app at `http://localhost:8080`, building it again on every change |
-| `utkal check` | Report errors in `src/main.kl` and `src/lib.kl` |
+| `utkal check` | Check every module in `src/` |
 | `utkal fmt [--check]` | Format (or check) every `.kl` file in `src/` and `tests/` |
 | `utkal fix` | Update `src/` and `tests/` for this Kalinga version |
 | `utkal test` | Run the `test fn`s in `src/` and `tests/`, and every other `tests/*.kl` program (passes with exit code 0) |
@@ -189,8 +189,8 @@ Language Server Protocol (Neovim, Helix, Zed, Emacs, ...) can use it by running
   `Type.`, library functions after `Math.` and the others, variables in scope (including
   lambda parameters and `match` bindings), functions, constructors with their arguments,
   types after `:`, `->` and `<`, `match` arm patterns, `override fn` stubs in a class
-  body, `alias.` after `import "pkg" as alias`, and standard modules and packages inside
-  `import "`. `///` doc comments above a declaration appear as its documentation.
+  body, `alias.` after `import pkg as alias`, and standard modules and packages inside
+  `import `. `///` doc comments above a declaration appear as its documentation.
 - Hover over a name to see its type or signature and its `///` documentation
 - Parameter hints while typing the arguments of any call
 - Go to definition, find references, and rename (renaming a method also renames the
@@ -215,8 +215,8 @@ Language Server Protocol (Neovim, Helix, Zed, Emacs, ...) can use it by running
   compiler). A file outside a project runs on its own with `kalinga`.
 - The status bar says whether the open file builds for the **web** or **native**, by the
   compiler's rule: `target` in the project's `utkal.toml`, else whether the file imports
-  `std/web`. Errors follow the same target, so a web file shows "not available in a web
-  build" for `Thread.spawn`, `input()`, `std/fs` and the like while you type.
+  `std.web`. Errors follow the same target, so a web file shows "not available in a web
+  build" for `Thread.spawn`, `input()`, `std.fs` and the like while you type.
 - Where an enum is wanted, such as `el.on(|)` or `Document.create(|)`, completion offers
   its variants first, written in full (`EventKind.Click`, `Tag.Div`).
 - Comment toggling (`Ctrl+/`), bracket matching, auto-closing pairs, auto-indent
@@ -247,15 +247,15 @@ Type the prefix and press Tab:
 | `struct`, `mfn`, `op` | struct, `mut fn`, operator |
 | `userust`, `usecrate`, `extern` | Rust interop declarations |
 | `gameloop` | a frame loop with delta time |
-| `import`, `importas` | `import "file.kl"`, `import "package" as name` |
+| `import`, `importas` | `import shop.users`, `import package as name` |
 | `resfn`, `matchr` | a function returning `Result`, a `match` on both cases |
 | `externr` | an `extern fn` with an inline Rust body |
 | `spawn`, `channel` | a thread and its `join()`; a channel fed by a thread |
 | `asyncfn` | an `async fn` with an `await` |
-| `gameclass` | a complete `std/game` program |
-| `webapp` | a `std/web` page with a counter kept in a `signal` |
+| `gameclass` | a complete `std.game` program |
+| `webapp` | a `std.web` page with a counter kept in a `signal` |
 | `on`, `elem` | an event listener; an element added to another |
-| `signal`, `computed`, `effect` | `std/reactive` values and effects |
+| `signal`, `computed`, `effect` | `std.reactive` values and effects |
 | `externjs` | an `extern fn` with an inline JavaScript body |
 
 ### Installing

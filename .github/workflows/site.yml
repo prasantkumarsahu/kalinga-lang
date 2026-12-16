@@ -2,7 +2,7 @@ name: Website
 
 # Builds kalinga-lang.prasantkumarsahu.com with site/build.sh: the generator in site/ (written in Kalinga)
 # turns docs/ and CHANGELOG.md into pages, site/script is the search box and the Copy
-# buttons (Kalinga for the web), and examples/web/*.kl run live on /play/. Pushes to main publish it to GitHub Pages
+# buttons (Kalinga for the web), and examples/web/*/main.kl run live on /play/. Pushes to main publish it to GitHub Pages
 # (a release's version bump changes Cargo.toml, so the download links follow); pull
 # requests only build it, and fail on a broken link.
 

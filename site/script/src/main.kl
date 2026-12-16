@@ -3,17 +3,12 @@
 // the top bar (search.kl), the light / dark switch (theme.kl) and a Copy button on each
 // code block (copy.kl). The pages work
 // without it.
-
-import "std/reactive"
-import "std/web"
-import "copy.kl"
-import "search.kl"
-import "theme.kl"
+import std.web
 
 fn main() {
     start_theme_switch()
     add_copy_buttons()
-    if host = Document.find("#search") {
+    if host = web.Document.find("#search") {
         entries = start_search(host)
         Async.run(load(entries))
     }

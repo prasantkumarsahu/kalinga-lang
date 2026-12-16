@@ -98,7 +98,7 @@ fn notify(world: &mut World, n: Notification) -> Fallible<bool> {
             let p: DidCloseTextDocumentParams = serde_json::from_value(n.params)?;
             world.close(&p.text_document.uri);
         }
-        DidSaveTextDocument::METHOD => {}
+        DidSaveTextDocument::METHOD | "workspace/didChangeWatchedFiles" => world.invalidate(),
         _ => return Ok(false),
     }
     Ok(true)

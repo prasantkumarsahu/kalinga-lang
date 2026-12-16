@@ -1,4 +1,4 @@
-// Files and folders. Use with `import "std/fs"`.
+// Files and folders. Use with `import std.fs`.
 //
 // Paths are relative to the folder the program runs in, and may use `/` on every system.
 // Everything that can fail returns a `Result` whose error says what went wrong, such as
@@ -7,7 +7,7 @@
 use rust "fs_glue.rs"
 
 /// Reading and writing files.
-class File {
+public class File {
     /// The whole file as text.
     static fn read(path: str) -> Result<str, str> {
         return fs_read(path)
@@ -57,7 +57,7 @@ class File {
 }
 
 /// Folders.
-class Dir {
+public class Dir {
     /// The names of the files and folders inside, sorted.
     static fn list(path: str) -> Result<[str], str> {
         return fs_list(path)
@@ -80,7 +80,7 @@ class Dir {
 }
 
 /// Working with path text; these do not look at the disk.
-class Path {
+public class Path {
     /// `a` and `b` joined with `/`: `Path.join("saves", "slot1.txt")` is `"saves/slot1.txt"`.
     static fn join(a: str, b: str) -> str {
         if a == "" || a.ends_with("/") || a.ends_with("\\") {

@@ -182,9 +182,10 @@ pub fn expected_variants(snap: &Snapshot, name: &str) -> Vec<CompletionItem> {
         .enumerate()
         .map(|(i, (v, fs))| {
             let mut it = variant_item(snap, name, v, fs);
-            let full = format!("{}.{}", name, v);
+            let shown = snap.show(name);
+            let full = format!("{}.{}", shown, v);
             if let Some(s) = it.insert_text.take() {
-                it.insert_text = Some(format!("{}.{}", name, s));
+                it.insert_text = Some(format!("{}.{}", shown, s));
             }
             it.label = full;
             it.sort_text = Some(format!("0{:04}", i));
@@ -373,8 +374,10 @@ pub fn top_level() -> Vec<CompletionItem> {
         ("struct", "struct ${1:Name} {\n\t$0\n}"),
         ("interface", "interface ${1:Name} {\n\t$0\n}"),
         ("enum", "enum ${1:Name} {\n\t$0\n}"),
-        ("import", "import \"${1:file.kl}\""),
-        ("import as", "import \"${1:package}\" as ${2:name}"),
+        ("public", "public $0"),
+        ("private", "private $0"),
+        ("import", "import ${1:package.module}"),
+        ("import as", "import ${1:package.module} as ${2:name}"),
         ("use rust", "use rust \"${1:native/file.rs}\""),
         ("use crate", "use crate \"${1:name}\" = \"${2:1}\""),
         ("extern fn", "extern fn ${1:name}(${2}) -> ${3:int}"),
@@ -480,8 +483,12 @@ fn overrides(snap: &Snapshot, bases: &[String], written: &HashSet<String>) -> Ve
         .collect()
 }
 
-/// After `alias.` for `import "package" as alias`: the package's declarations.
+/// After `alias.` for `import package as alias`: the package's declarations.
 pub fn package(snap: &Snapshot, alias: &str) -> Vec<CompletionItem> {
     let Some(unit) = snap.analysis.units.file_aliases.first().and_then(|a| a.get(alias)) else { return vec![] };
+    let exports = snap.analysis.units.exports.get(unit);
     globals(snap, Some(&HashSet::from([unit.clone()])))
+        .into_iter()
+        .filter(|it| exports.is_some_and(|ns| ns.contains(&it.label)))
+        .collect()
 }

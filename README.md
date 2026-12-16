@@ -68,12 +68,12 @@ Nessie is imaginary
   fast.
 - **Async**: `async fn` / `await` with a built-in runtime: timers, background jobs,
   `Async.all`.
-- **Games**: `import "std/game"` for a window, 2D drawing, input, images and sounds (on
+- **Games**: `import std.game` for a window, 2D drawing, input, images and sounds (on
   macroquad), with Pong and Asteroids as examples.
-- **Standard library**: `Math`, `Random`, `Time`, `std/math2d` (`Vec2`, `Rect`), `std/fs`
-  (files and folders), `std/json` and `std/http` (requests, native and on the web).
-- **Modules and packages**: `import "file.kl"`; the `utkal` package manager for git and
-  path packages, with per-package namespaces (`import "mathx" as mx`) and a lock file.
+- **Standard library**: `Math`, `Random`, `Time`, `std.math2d` (`Vec2`, `Rect`), `std.fs`
+  (files and folders), `std.json` and `std.http` (requests, native and on the web).
+- **Modules and packages**: `import shop.users`; the `utkal` package manager for git and
+  path packages, with per-package namespaces (`import mathx as mx`) and a lock file.
 - **Rust interop**: call your own Rust code and any crates.io library with `use rust`,
   `use crate`, `extern fn` and inline `= rust { ... }` bodies — the way to graphics, audio
   and ML libraries.
@@ -108,15 +108,15 @@ cargo install --path .
 Or run straight from the repository:
 
 ```bash
-cargo run -- run examples/oop.kl
+cargo run -- run examples/oop/main.kl
 ```
 
 ```bash
-cargo run -- build examples/fib.kl -o fib.exe
+cargo run -- build examples/fib/main.kl -o fib.exe
 ```
 
 ```bash
-cargo run -- emit examples/oop.kl
+cargo run -- emit examples/oop/main.kl
 ```
 
 `emit` prints the generated Rust so you can see exactly what your program becomes.
@@ -167,7 +167,7 @@ to `.claude/skills/kalinga` in a project.
 | Classes | fixed fields and `var` fields, with optional defaults, `init(...)`, methods, `self`, `private`, `static fn`, generic `class Stack<T>` |
 | Inheritance | `class B : A` — single base class; `override fn`; `super(...)`, `super.method()`; `abstract class` / `abstract fn`; `x is B`, `x as B` |
 | Interfaces | `interface I : J { fn m() -> str }`, `class C : Base, I, J`; interfaces work as types |
-| Modules | `import "lib/shapes.kl"`, `import "std/game"`, `import "mathx" as mx` (packages) |
+| Modules | `import shop.shapes`, `import std.game`, `import mathx as mx` (packages) |
 | Errors | `fn f() -> Result<int, str>`, `return Err("...")`, `v = f()?`, `match r { Ok(v) => ... Err(e) => ... }` |
 | Threads | `Thread.spawn(fn() => work())` → `Task<T>`, `.join()`; `Channel<T>()`, `Shared(0)`, `xs.par_map(f)` |
 | Async | `async fn load() -> int { await Time.wait(0.5) ... }`, `await job`, `Async.all([...])`, `Async.spawn(job)` |

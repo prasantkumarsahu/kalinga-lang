@@ -42,7 +42,7 @@ fn main() {
 5.0
 ```
 
-- The path in `use rust` is relative to the `.kl` file, like `import`.
+- The path in `use rust` is relative to the `.kl` file.
 - Every `pub` item of the Rust file is available; `extern fn` tells Kalinga its signature.
 - `kalinga check` trusts the `extern` declaration. If it does not match the Rust function,
   the Rust compiler reports it when you `run` or `build`:
@@ -209,7 +209,7 @@ wrap it in a small Kalinga module:
 
 ```text
 my-game/
-├── main.kl                 import "engine/window.kl"
+├── main.kl                 import app.engine
 └── engine/
     ├── window.kl           use crate "macroquad" = "0.4"
     │                       use rust "window_glue.rs"
@@ -220,7 +220,7 @@ my-game/
 ```
 
 The rest of the game is written in plain Kalinga against `window.kl`. This is exactly how
-`std/game` is made: `game.kl` declares friendly classes and `extern fn`s, and
+`std.game` is made: `game.kl` declares friendly classes and `extern fn`s, and
 `game_glue.rs` calls macroquad. A utkal package can carry its own glue the same way.
 
 ## JavaScript bodies (web builds)
@@ -243,7 +243,7 @@ The parameters are JavaScript variables with the same names. Values cross like t
 optional is the value or `null`, and a `void` function returns nothing. A `Result` is built
 with `$kl.ok(value)` and `$kl.err(error)`. A `js { }` body runs only in a web build, and a
 web build has no Rust: there, `use rust`, `use crate` and `extern fn`s without a `js { }`
-body are errors, as are threads, channels, `Shared`, `input()`, `std/fs` and `std/game`.
+body are errors, as are threads, channels, `Shared`, `input()`, `std.fs` and `std.game`.
 
 ## Shipping
 

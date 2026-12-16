@@ -1,8 +1,7 @@
 // The light / dark switch in the top bar. The page follows the system's setting until the
 // switch is used; then `data-theme` on <html> says which, and it is saved for the next
 // pages (each page's <head> applies the saved one before drawing, so there is no flash).
-
-import "std/web"
+import std.web
 
 /// Whether the system asks for dark pages.
 extern fn system_dark() -> bool = js {
@@ -10,7 +9,7 @@ extern fn system_dark() -> bool = js {
 }
 
 /// The theme shown now: "dark" or "light".
-fn shown(root: Element) -> str {
+fn shown(root: web.Element) -> str {
     if t = root.attr("data-theme") {
         return t
     }
@@ -18,7 +17,7 @@ fn shown(root: Element) -> str {
 }
 
 /// Labels the button with what it switches to.
-fn label(button: Element, theme: str) {
+fn label(button: web.Element, theme: str) {
     other = if theme == "dark" { "light" } else { "dark" }
     button.set_attr("aria-label", "Switch to the " + other + " theme")
     button.set_attr("title", "Switch to the " + other + " theme")
@@ -26,14 +25,14 @@ fn label(button: Element, theme: str) {
 
 /// Shows the switch (it is hidden until this script runs) and makes it work.
 fn start_theme_switch() {
-    if button = Document.find("#theme") {
-        if root = Document.find("html") {
+    if button = web.Document.find("#theme") {
+        if root = web.Document.find("html") {
             label(button, shown(root))
             button.remove_attr("hidden")
-            button.on(EventKind.Click, fn(e: Event) {
+            button.on(web.EventKind.Click, fn(e: web.Event) {
                 theme = if shown(root) == "dark" { "light" } else { "dark" }
                 root.set_attr("data-theme", theme)
-                Storage.set("theme", theme)
+                web.Storage.set("theme", theme)
                 label(button, theme)
             })
         }

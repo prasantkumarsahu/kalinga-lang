@@ -16,6 +16,8 @@ records the new version in `utkal.toml`.
 
 The rules so far:
 
+- **0.9** replaces quoted paths with directory modules. See [migration](17-modules.md#migrating).
+
 - **0.5**, for code written for 0.4: `print(...)` becomes `println(...)` (`print` no
   longer ends the line).
 - **0.7**, fixed by default, for any code: `let x = v` becomes `x = v` (or `var x = v`
@@ -31,8 +33,8 @@ The rules so far:
 - The syntax and meaning of programs: everything in these docs and the
   [Language Reference](26-reference.md).
 - The built-in functions and methods, and the `Math`, `Random`, `Time`, `Thread` and
-  `Async` libraries, and the standard modules (`std/math2d`, `std/fs`, `std/game`, and
-  `std/reactive` from 0.6, and `std/json` and `std/http` from 0.9): what is there stays, with the same signatures.
+  `Async` libraries, and the standard modules (`std.math2d`, `std.fs`, `std.game`, and
+  `std.reactive` from 0.6, and `std.json` and `std.http` from 0.9): what is there stays, with the same signatures.
 - The `kalinga` and `utkal` commands and their options, and the `utkal.toml` format.
 
 ## What may still change

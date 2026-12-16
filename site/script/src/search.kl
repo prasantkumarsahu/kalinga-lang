@@ -1,9 +1,9 @@
 // The search box: it fills the `<div id="search">` of the top bar, loads search.txt (one
 // line per section of the book, `title \t url \t text`, written by the site generator) and
 // lists the sections that contain every word typed.
-
-import "std/reactive"
-import "std/web"
+import std.reactive
+import std.web
+import std.http
 
 struct Entry {
     title: str
@@ -61,7 +61,7 @@ fn snippet(text: str, word: str) -> str {
 }
 
 /// Shows the best matches of `query` in `results`.
-fn show(results: Element, entries: [Entry], query: str) {
+fn show(results: web.Element, entries: [Entry], query: str) {
     results.clear()
     words = query.lower().split(" ").filter(fn(w) => w != "")
     if len(words) == 0 {
@@ -75,7 +75,7 @@ fn show(results: Element, entries: [Entry], query: str) {
         }
     }
     if len(hits) == 0 {
-        none_found = results.append(Document.create(Tag.P))
+        none_found = results.append(web.Document.create(web.Tag.P))
         none_found.set_text(if len(entries) == 0 { "Loading…" } else { "Nothing found for “{query.trim()}”." })
         return
     }
@@ -85,11 +85,11 @@ fn show(results: Element, entries: [Entry], query: str) {
             break
         }
         e = entries[h.index]
-        link = results.append(Document.create(Tag.A))
+        link = results.append(web.Document.create(web.Tag.A))
         link.set_attr("href", e.url)
-        title = link.append(Document.create(Tag.Strong))
+        title = link.append(web.Document.create(web.Tag.Strong))
         title.set_text(e.title)
-        about = link.append(Document.create(Tag.Other("small")))
+        about = link.append(web.Document.create(web.Tag.Other("small")))
         about.set_text(snippet(e.text, words[0]))
     }
 }
@@ -97,7 +97,7 @@ fn show(results: Element, entries: [Entry], query: str) {
 /// The path the site is served under (`""` on kalinga-lang.prasantkumarsahu.com, `"/kalinga-lang"` on
 /// GitHub's own address), from where the page's stylesheet is: `<base>/assets/style.css`.
 fn base() -> str {
-    if link = Document.find("link[rel=stylesheet]") {
+    if link = web.Document.find("link[rel=stylesheet]") {
         if href = link.attr("href") {
             if at = href.find("/assets/") {
                 return href[0..at]
@@ -107,8 +107,8 @@ fn base() -> str {
     return ""
 }
 
-async fn load(entries: Signal<[Entry]>) {
-    match await Http.get(base() + "/search.txt") {
+async fn load(entries: reactive.Signal<[Entry]>) {
+    match await http.Http.get(base() + "/search.txt") {
         Ok(r) => {
             if r.ok() {
                 entries.set(parse(r.text))
@@ -119,16 +119,16 @@ async fn load(entries: Signal<[Entry]>) {
 }
 
 /// Puts the search box in `host`; the entries come later, from `load`.
-fn start_search(host: Element) -> Signal<[Entry]> {
-    entries: Signal<[Entry]> = signal([])
-    query = signal("")
-    box = host.append(Document.input(InputType.Search))
+fn start_search(host: web.Element) -> reactive.Signal<[Entry]> {
+    entries: reactive.Signal<[Entry]> = reactive.signal([])
+    query = reactive.signal("")
+    box = host.append(web.Document.input(web.InputType.Search))
     box.set_attr("placeholder", "Search the book")
     box.set_attr("aria-label", "Search the book")
-    results = host.append(Document.create(Tag.Div))
+    results = host.append(web.Document.create(web.Tag.Div))
     results.add_class("results")
-    box.on(EventKind.Input, fn(e: Event) { query.set(box.value()) })
-    box.on(EventKind.KeyDown, fn(e: Event) {
+    box.on(web.EventKind.Input, fn(e: web.Event) { query.set(box.value()) })
+    box.on(web.EventKind.KeyDown, fn(e: web.Event) {
         match e.key() {
             Escape => {
                 box.set_value("")
@@ -142,6 +142,6 @@ fn start_search(host: Element) -> Signal<[Entry]> {
             _ => {}
         }
     })
-    effect(fn() { show(results, entries.get(), query.get()) })
+    reactive.effect(fn() { show(results, entries.get(), query.get()) })
     return entries
 }

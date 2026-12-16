@@ -1,5 +1,5 @@
-import "asteroids.kl"
+import std.game
 
 fn main() {
-    Window.run("Kalinga Asteroids", 800, 600, Asteroids())
+    game.Window.run("Kalinga Asteroids", 800, 600, Asteroids())
 }

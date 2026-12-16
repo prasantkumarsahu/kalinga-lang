@@ -230,17 +230,18 @@ pub struct EnumDecl {
 
 #[derive(Debug, Clone)]
 pub struct Import {
-    /// The path as written.
-    pub path: String,
+    /// Dotted module path, with the package first.
+    pub segments: Vec<String>,
     pub alias: Option<String>,
     pub pos: Span,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Program {
-    /// `import "path"` / `import "path" as alias` declarations.
+    /// Public declarations in this source file, before namespace resolution.
+    pub exports: std::collections::HashSet<String>,
     pub imports: Vec<Import>,
-    /// Set by the driver when the program uses `std/game`: `main` must then run on the
+    /// Set by the driver when the program uses `std.game`: `main` must then run on the
     /// process's main thread, which owns the window.
     pub main_thread: bool,
     /// `use rust "file.rs"`: Rust source files compiled into the program. After loading,

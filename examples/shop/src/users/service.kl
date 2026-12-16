@@ -1,0 +1,7 @@
+private fn clean(name: str) -> str {
+    return name.trim()
+}
+
+public fn create(name: str) -> User {
+    return User(clean(name))
+}

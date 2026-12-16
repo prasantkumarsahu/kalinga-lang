@@ -1,5 +1,4 @@
-// Imports form a cycle (geo <-> util); each file is loaded once.
-import "lib/geo.kl"
+// Sibling files share declarations without imports.
 
 fn main() {
     println(Square(3).area(), twice(5))

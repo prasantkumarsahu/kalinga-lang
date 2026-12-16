@@ -1,33 +1,33 @@
 // Works inside `target/`, which git ignores; cleans up after itself.
-import "std/fs"
+import std.fs
 
 fn clean(dir: str) {
     for name in ["notes.txt", "copy.txt", "moved.txt"] {
-        File.delete(Path.join(dir, name))
+        fs.File.delete(fs.Path.join(dir, name))
     }
-    Dir.delete(Path.join(dir, "inner"))
-    Dir.delete(dir)
+    fs.Dir.delete(fs.Path.join(dir, "inner"))
+    fs.Dir.delete(dir)
 }
 
 fn main() {
     dir = "target/ui-std-fs"
     clean(dir)
-    Dir.create(Path.join(dir, "inner")).unwrap()
-    file = Path.join(dir, "notes.txt")
-    File.write(file, "one\r\ntwo\n").unwrap()
-    File.append(file, "three\n").unwrap()
-    println(File.read_lines(file).unwrap())
-    println(File.exists(file), File.exists(dir), Dir.exists(dir))
-    File.copy(file, Path.join(dir, "copy.txt")).unwrap()
-    File.rename(Path.join(dir, "copy.txt"), Path.join(dir, "moved.txt")).unwrap()
-    println(Dir.list(dir).unwrap())
-    match File.read(Path.join(dir, "missing.txt")) {
+    fs.Dir.create(fs.Path.join(dir, "inner")).unwrap()
+    file = fs.Path.join(dir, "notes.txt")
+    fs.File.write(file, "one\r\ntwo\n").unwrap()
+    fs.File.append(file, "three\n").unwrap()
+    println(fs.File.read_lines(file).unwrap())
+    println(fs.File.exists(file), fs.File.exists(dir), fs.Dir.exists(dir))
+    fs.File.copy(file, fs.Path.join(dir, "copy.txt")).unwrap()
+    fs.File.rename(fs.Path.join(dir, "copy.txt"), fs.Path.join(dir, "moved.txt")).unwrap()
+    println(fs.Dir.list(dir).unwrap())
+    match fs.File.read(fs.Path.join(dir, "missing.txt")) {
         Ok(text) => println(text)
         Err(e) => println(e)
     }
-    println(Dir.delete(dir))
-    println(Path.name("a/b/c.tar.gz"), Path.parent("a\\b\\c.txt"), Path.extension("c.tar.gz"), Path.extension(".hidden") == "")
-    println(Path.join("saves", "slot1.txt"), Path.join("saves/", "slot1.txt"))
+    println(fs.Dir.delete(dir))
+    println(fs.Path.name("a/b/c.tar.gz"), fs.Path.parent("a\\b\\c.txt"), fs.Path.extension("c.tar.gz"), fs.Path.extension(".hidden") == "")
+    println(fs.Path.join("saves", "slot1.txt"), fs.Path.join("saves/", "slot1.txt"))
     clean(dir)
-    println(Dir.exists(dir))
+    println(fs.Dir.exists(dir))
 }

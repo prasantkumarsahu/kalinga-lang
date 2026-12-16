@@ -22,12 +22,12 @@ use std::sync::Mutex;
 
 /// Example programs and the snapshot name they are stored under in `tests/ui/examples`.
 const EXAMPLES: &[(&str, &str)] = &[
-    ("examples/hello.kl", "hello"),
-    ("examples/oop.kl", "oop"),
-    ("examples/fib.kl", "fib"),
-    ("examples/inventory.kl", "inventory"),
-    ("examples/pipeline.kl", "pipeline"),
-    ("examples/particles.kl", "particles"),
+    ("examples/hello/main.kl", "hello"),
+    ("examples/oop/main.kl", "oop"),
+    ("examples/fib/main.kl", "fib"),
+    ("examples/inventory/main.kl", "inventory"),
+    ("examples/pipeline/main.kl", "pipeline"),
+    ("examples/particles/main.kl", "particles"),
     ("examples/shapes/main.kl", "shapes"),
     ("examples/interop/main.kl", "interop"),
 ];
@@ -125,6 +125,39 @@ fn run(case: &Case, web: bool) -> Outcome {
     };
     let source = case.source.to_str().unwrap().replace('\\', "/");
     let mut command = Command::new(env!("CARGO_BIN_EXE_kalinga"));
+    // Independent snapshot programs must not share one directory module.
+    if source.starts_with("tests/ui/") && !matches!(source.split('/').nth(2), Some("interop")) {
+        let dir = std::env::current_dir().unwrap().join("target/ui-modules").join(format!(
+            "{}-{}-{}",
+            std::process::id(),
+            web,
+            case.source.file_stem().unwrap().to_string_lossy()
+        ));
+        let dest = dir.join(&case.source);
+        let folder = dest.parent().unwrap();
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::copy(&case.source, &dest).unwrap();
+        let copy = |file: &str| {
+            std::fs::copy(file, folder.join(Path::new(file).file_name().unwrap())).unwrap();
+        };
+        match source.as_str() {
+            "tests/ui/crates/main.kl" => {
+                std::fs::create_dir_all(folder.join("native")).unwrap();
+                std::fs::copy("tests/ui/crates/native/rng.rs", folder.join("native/rng.rs")).unwrap();
+            }
+            "tests/ui/game/pong_logic.kl" => copy("examples/pong/logic.kl"),
+            "tests/ui/imports/cycle.kl" => {
+                copy("tests/ui/imports/lib/geo.kl");
+                copy("tests/ui/imports/lib/util.kl");
+            }
+            "tests/ui/imports/error_in_import.kl" => {
+                std::fs::create_dir_all(folder.join("lib")).unwrap();
+                std::fs::copy("tests/ui/imports/lib/bad.kl", folder.join("lib/bad.kl")).unwrap();
+            }
+            _ => {}
+        }
+        command.current_dir(dir);
+    }
     command.args([cmd, &source]);
     if web || case.web {
         command.arg("--web");
