@@ -3,7 +3,7 @@
 Three built-in libraries are always available: `Math`, `Random` and `Time`. They are used
 like static methods: `Math.sqrt(2.0)`. Files and folders come with `import std.fs`
 ([below](#files-and-folders-stdfs)), JSON with `import std.json`
-([below](#json-stdjson)), HTTP requests with `import std.http`
+([below](#json-stdjson)), HTTP clients and native servers with `import std.http`
 ([below](#http-stdhttp)), and values that keep each other up to date with
 `import std.reactive` ([chapter 28](28-reactive.md)).
 
@@ -278,6 +278,81 @@ async fn user_name(id: int) -> Result<str, str> {
 - A native program uses the [ureq](https://crates.io/crates/ureq) crate (with HTTPS built
   in), so its first build downloads and compiles that. On the web it is the browser's
   `fetch`, with the browser's rules about other sites (CORS).
+
+## Native HTTP and HTTPS servers
+
+Run `kalinga run examples/server/main.kl` from the repository root. In another
+terminal, try these requests.
+
+```sh
+curl http://127.0.0.1:8080/hello/Asha
+curl http://127.0.0.1:8080/health
+curl -d hello http://127.0.0.1:8080/echo
+```
+
+This route matches one path segment and passes it to a synchronous handler.
+
+```kalinga
+import std.http
+
+fn hello(req: http.Request) -> http.Response {
+    name = req.params["name"]
+    return http.text(200, "Hello, {name}!")
+}
+
+fn start() -> Result<void, str> {
+    app = http.Router()
+    app.get("/hello/:name", hello)?
+    return app.listen("127.0.0.1:8080")
+}
+```
+
+- Register handlers with `get`, `post`, `put`, `patch`, `delete`, `head`, `options`
+  or `route("PUT", path, handler)`. Use `?` to propagate invalid patterns,
+  conflicting routes and bind errors. A literal segment takes priority over
+  a parameter for the same method. Trailing slashes matter.
+- `req.method` is the HTTP method. `req.path` and `req.params` retain URL escapes.
+  `req.query` decodes percent escapes and converts plus signs to spaces.
+  Repeated query keys keep the last value. Use `req.header("Content-Type")`
+  for a case-insensitive lookup or `req.headers` for the lowercase keys.
+- `req.body` holds UTF-8 text. Invalid UTF-8 returns 400 and bodies over 1 MiB
+  return 413. Use `std.json` to parse and serialize JSON.
+- Return `http.text(status, body)`, `http.json(status, encoded_json)`
+  or `http.Response(status, body, headers)`. The JSON helper sets
+  the media type and expects an already serialized string.
+- Unknown paths return 404. Unsupported methods on a known path return 405
+  with an `Allow` header. HEAD falls back to GET and omits the response body.
+- `listen` blocks and serves one request at a time. Stop the example with Ctrl+C.
+  For a bounded loop, use `address = app.bind("127.0.0.1:0")?` to get an
+  OS-assigned address, then call `app.serve_one()?` for each request.
+
+### Serve HTTPS
+
+Use the same router and handlers. Replace the final `listen` call with this
+line, supplying paths to a PEM certificate chain (leaf first) and the matching
+unencrypted PKCS#8 or RSA private key.
+
+```kalinga
+return app.listen_tls("127.0.0.1:8443", "cert.pem", "key.pem")
+```
+
+For a local test, generate a one-day certificate in a temporary working
+directory. Run the compiled example from that directory after changing the
+listener. Keep the private key out of source control.
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+  -addext 'subjectAltName=DNS:localhost' -keyout key.pem -out cert.pem
+curl --cacert cert.pem https://localhost:8443/hello/Asha
+```
+
+`bind_tls(address, certificate, key)` returns the bound address for use with
+`serve_one()`. A TLS listener accepts HTTPS only. A failed TLS setup returns
+an error without starting a plaintext listener. Each router owns one listener.
+
+This first version handles requests sequentially and has no handler timeouts.
+The native server uses `tiny_http` with Rustls, `matchit` and `form_urlencoded`.
+Web builds keep the client and shared data types and omit the native router.
 
 ---
 

@@ -15,6 +15,8 @@ const FILES: &[(&str, &str)] = &[
     ("fs/fs_glue.rs", include_str!("../std/fs/fs_glue.rs")),
     ("reactive/reactive.kl", include_str!("../std/reactive/reactive.kl")),
     ("reactive/reactive_glue.rs", include_str!("../std/reactive/reactive_glue.rs")),
+    ("http/server.native.kl", include_str!("../std/http/server.native.kl")),
+    ("http/server_glue.rs", include_str!("../std/http/server_glue.rs")),
     ("http/http.kl", include_str!("../std/http/http.kl")),
     ("http/http_glue.rs", include_str!("../std/http/http_glue.rs")),
     ("json/json.kl", include_str!("../std/json/json.kl")),
@@ -54,9 +56,12 @@ pub fn has(module: &str) -> bool {
 }
 
 /// Select embedded sources only, ignoring stale files in the extraction cache.
-pub fn files(module: &str) -> Result<Vec<PathBuf>> {
+pub fn files(module: &str, web: bool) -> Result<Vec<PathBuf>> {
     let base = dir()?;
-    Ok(sources(module).map(|(name, _)| base.join(name)).collect())
+    Ok(sources(module)
+        .filter(|(name, _)| !web || !name.ends_with(".native.kl"))
+        .map(|(name, _)| base.join(name))
+        .collect())
 }
 
 fn sources(module: &str) -> impl Iterator<Item = &'static (&'static str, &'static str)> {

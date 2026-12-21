@@ -443,7 +443,7 @@ impl<'a> Loader<'a> {
             if self.backend == Some(Backend::Native) && module == "web" {
                 return Err(fail("`std.web` needs a web build, and this project builds a native program: set `target = \"web\"` in [package] of utkal.toml".into()));
             }
-            stdlib::files(module)?
+            stdlib::files(module, self.backend == Some(Backend::Web))?
         } else {
             let pkg = &import.segments[0];
             let Some(base) = self.pkgs.dirs.get(pkg) else {
