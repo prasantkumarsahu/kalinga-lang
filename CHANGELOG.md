@@ -9,6 +9,7 @@
   [the module migration guide](docs/17-modules.md#migrating).
 
 ### Standard library
+- **`std.http`** adds native HTTP and HTTPS listeners, method routing and named path parameters.
 - **`std/json`**: reads and writes JSON, natively and on the web.
   `doc.get("user")?.get("name")?.as_text()`, with errors that say the line and
   column. See [Standard Library](docs/15-standard-library.md#json-stdjson).

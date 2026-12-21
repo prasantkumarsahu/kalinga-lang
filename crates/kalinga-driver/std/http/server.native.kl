@@ -1,0 +1,86 @@
+// Synchronous native HTTP handlers. The listener and routes belong to one router.
+use crate "tiny_http" = "0.12" features ["ssl-rustls"]
+use crate "rustls-pemfile" = "0.2"
+use crate "matchit" = "0.8"
+use crate "form_urlencoded" = "1"
+use rust "server_glue.rs"
+
+public class Router {
+    private routes: NativeRoutes = server_new()
+
+    fn route(method: str, pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return server_add(self.routes, method, pattern, fn(verb, path, params, query, headers, body) {
+            reply = handler(Request(verb, path, params, query, headers, body))
+            return (reply.status, reply.text, reply.headers)
+        })
+    }
+
+    fn get(pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return self.route("GET", pattern, handler)
+    }
+
+    fn post(pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return self.route("POST", pattern, handler)
+    }
+
+    fn put(pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return self.route("PUT", pattern, handler)
+    }
+
+    fn patch(pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return self.route("PATCH", pattern, handler)
+    }
+
+    fn delete(pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return self.route("DELETE", pattern, handler)
+    }
+
+    fn head(pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return self.route("HEAD", pattern, handler)
+    }
+
+    fn options(pattern: str, handler: fn(Request) -> Response) -> Result<void, str> {
+        return self.route("OPTIONS", pattern, handler)
+    }
+
+    /// Bind once. Port zero asks the OS for an available port.
+    fn bind(address: str) -> Result<str, str> {
+        return server_bind(self.routes, address)
+    }
+
+    /// Load a PEM certificate chain and unencrypted private key before accepting HTTPS.
+    fn bind_tls(address: str, certificate: str, key: str) -> Result<str, str> {
+        return server_bind_tls(self.routes, address, certificate, key)
+    }
+
+    /// Handle one request after binding.
+    fn serve_one() -> Result<void, str> {
+        return server_one(self.routes)
+    }
+
+    /// Bind and process requests until a listener error.
+    fn listen(address: str) -> Result<void, str> {
+        self.bind(address)?
+        return self.serve()
+    }
+
+    /// Serve HTTPS only. Invalid TLS configuration is an error.
+    fn listen_tls(address: str, certificate: str, key: str) -> Result<void, str> {
+        self.bind_tls(address, certificate, key)?
+        return self.serve()
+    }
+
+    private fn serve() -> Result<void, str> {
+        while true {
+            self.serve_one()?
+        }
+        return Ok()
+    }
+}
+
+extern type NativeRoutes
+extern fn server_new() -> NativeRoutes
+extern fn server_add(routes: NativeRoutes, method: str, pattern: str, handler: fn(str, str, {str: str}, {str: str}, {str: str}, str) -> (int, str, {str: str})) -> Result<void, str>
+extern fn server_bind(routes: NativeRoutes, address: str) -> Result<str, str>
+extern fn server_bind_tls(routes: NativeRoutes, address: str, certificate: str, key: str) -> Result<str, str>
+extern fn server_one(routes: NativeRoutes) -> Result<void, str>

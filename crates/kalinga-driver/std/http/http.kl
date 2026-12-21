@@ -17,7 +17,30 @@ public enum Method {
     Options
 }
 
-/// The answer to an HTTP request.
+public struct Request {
+    method: str
+    path: str
+    params: {str: str}
+    query: {str: str}
+    headers: {str: str}
+    body: str
+
+    fn header(name: str) -> str? {
+        return self.headers.get(name.lower())
+    }
+}
+
+/// Build a UTF-8 text response.
+public fn text(status: int, body: str) -> Response {
+    return Response(status, body, {"content-type": "text/plain; charset=utf-8"})
+}
+
+/// The body must already be serialized JSON.
+public fn json(status: int, body: str) -> Response {
+    return Response(status, body, {"content-type": "application/json"})
+}
+
+/// Shared by the client and server.
 public struct Response {
     /// `200`, `404`, ...
     status: int

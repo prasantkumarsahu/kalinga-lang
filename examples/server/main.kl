@@ -1,0 +1,14 @@
+import std.http
+
+fn hello(req: http.Request) -> http.Response {
+    name = req.params["name"]
+    return http.text(200, "Hello, {name}!")
+}
+
+fn main() -> Result<void, str> {
+    app = http.Router()
+    app.get("/hello/:name", hello)?
+    app.get("/health", fn(req) => http.json(200, "{{\"ok\":true}}"))?
+    app.post("/echo", fn(req) => http.text(200, req.body))?
+    return app.listen("127.0.0.1:8080")
+}

@@ -10,7 +10,7 @@ usage:
   kalinga build <file.kl> [-o <exe>]   compile to a native executable
   kalinga test  <file.kl>              run the file's `test fn`s and report which fail
   kalinga emit  <file.kl>              print the generated Rust code
-                --web                  with run, build, test or emit: compile to JavaScript
+                --web                  with run, build, test, check or emit: target the web
                                        (run and test use Node.js; build writes a folder,
                                        `dist` by default, with index.html, app.js and the
                                        .css files next to the program); not needed in a
@@ -203,7 +203,7 @@ fn main() {
             };
             let name = file.display().to_string();
             source
-                .and_then(|src| match driver::backend_of(&name, &src) {
+                .and_then(|src| match web.then_some(driver::Backend::Web).or_else(|| driver::backend_of(&name, &src)) {
                     Some(backend) => Ok(driver::check_for(&name, &src, backend)?),
                     None => Ok(driver::check(&name, &src)?),
                 })
